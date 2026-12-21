@@ -266,7 +266,7 @@ void MainWindow::setupMenuBar()
 
     auxSpecMenu->addSeparator();
 
-    auto* statusSpecSub = auxSpecMenu->addMenu("📑 Trạng thái & Phân loại kho");
+    auto* statusSpecSub = auxSpecMenu->addMenu("📑 Trạng thái && Phân loại kho");
     addAuxAction(statusSpecSub, "Loại đơn nhập (inbound_type)", "inbound_type");
     addAuxAction(statusSpecSub, "Trạng thái đơn nhập (inbound_status)", "inbound_status");
     addAuxAction(statusSpecSub, "Trạng thái đợt nhận (delivery_status)", "delivery_status");
@@ -446,7 +446,7 @@ void MainWindow::setupTopNavBar()
     addMoreItem("🔄 Chi tiết điều chỉnh trạng thái", 15);
     addMoreItem("🏷️ Lịch sử đổi trạng thái kinh doanh", 16);
     moreMenu->addSeparator();
-    addMoreItem("⚙️ Thông số phụ & Thương hiệu", 25);
+    addMoreItem("⚙️ Thông số phụ && Thương hiệu", 25);
     navMoreBtn->setMenu(moreMenu);
     navLayout->addWidget(navMoreBtn);
 
@@ -1322,6 +1322,15 @@ void MainWindow::setupPages()
                 actItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
                 table->setItem(r, 6, actItem);
             }
+            table->horizontalHeader()->setStretchLastSection(false);
+            table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+            table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+            table->setColumnWidth(0, 140);
+            table->setColumnWidth(1, 155);
+            table->setColumnWidth(3, 115);
+            table->setColumnWidth(4, 115);
+            table->setColumnWidth(5, 100);
+            table->setColumnWidth(6, 100);
         }
     );
     stackedWidget->addWidget(adjustmentMovementWidget);
@@ -2139,9 +2148,7 @@ void MainWindow::setupReportPage()
         "  background-color: #ffffff;"
         "  color: #0f172a;"
         "  font-size: 13px;"
-        "  min-width: 60px;"
         "}"
-        "QComboBox::drop-down { border: none; }"
         "QComboBox QAbstractItemView {"
         "  background-color: #ffffff;"
         "  color: #0f172a;"
@@ -2157,6 +2164,7 @@ void MainWindow::setupReportPage()
         reportMonthCombo->addItem(QString::number(m), m);
     }
     reportMonthCombo->setCurrentIndex(8); // Default Tháng 9 (0-indexed 8)
+    reportMonthCombo->setFixedWidth(78);
     controlLayout->addWidget(reportMonthCombo);
 
     auto* lblYear = new QLabel("Năm:", controlFrame);
@@ -2166,6 +2174,7 @@ void MainWindow::setupReportPage()
     reportYearSpin = new QSpinBox(controlFrame);
     reportYearSpin->setRange(2020, 2035);
     reportYearSpin->setValue(2026);
+    reportYearSpin->setFixedWidth(95);
     reportYearSpin->setStyleSheet(
         "QSpinBox {"
         "  padding: 5px 10px;"
@@ -2174,7 +2183,6 @@ void MainWindow::setupReportPage()
         "  background-color: #ffffff;"
         "  color: #0f172a;"
         "  font-size: 13px;"
-        "  min-width: 75px;"
         "}"
     );
     controlLayout->addWidget(reportYearSpin);
@@ -2551,7 +2559,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     msgBox.setIcon(QMessageBox::Question);
     msgBox.setText("Bạn có các thay đổi dữ liệu (Thêm / Sửa / Xóa) chưa được lưu ra tệp CSV.");
     msgBox.setInformativeText("Bạn có muốn ghi các thay đổi này xuống thư mục data/ trước khi đóng ứng dụng không?");
-    auto* btnSave = msgBox.addButton("💾 Lưu & Thoát", QMessageBox::AcceptRole);
+    auto* btnSave = msgBox.addButton("💾 Lưu && Thoát", QMessageBox::AcceptRole);
     auto* btnDiscard = msgBox.addButton("Không lưu", QMessageBox::DestructiveRole);
     auto* btnCancel = msgBox.addButton("Hủy bỏ", QMessageBox::RejectRole);
     msgBox.setDefaultButton(btnSave);
@@ -2812,9 +2820,9 @@ void MainWindow::setupCrudWiring()
                     }
                 }
             },
-            "➕ Tạo đợt kiểm kho mới",
-            "🔍 Mở giao diện kiểm kê chi tiết",
-            "❌ Hủy đợt kiểm kho"
+            "➕ Tạo đợt kiểm kho",
+            "🔍 Kiểm kê chi tiết",
+            "❌ Hủy đợt"
         );
         inventoryCheckWidget->setExtraAction("📋 Xem chi tiết SL", [this](const Record& rec) {
             int chkId = rec.has("check_id") && holds_alternative<int>(rec.get("check_id")) ? get<int>(rec.get("check_id")) : 0;
@@ -2850,7 +2858,7 @@ void MainWindow::setupCrudWiring()
             },
             nullptr,
             "➕ Tạo phiếu điều chuyển",
-            "🔍 Xem chi tiết & Thực hiện",
+            "🔍 Xem chi tiết && Thực hiện",
             ""
         );
         adjustmentMovementWidget->setExtraAction("❌ Hủy phiếu", [this](const Record& rec) {

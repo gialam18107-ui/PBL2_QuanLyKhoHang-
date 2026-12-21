@@ -145,10 +145,11 @@ QString stripMnemonic(const QString& text) {
     return s;
 }
 
-bool isInternalSpinLineEdit(QWidget* w) {
+bool isInternalCompositeLineEdit(QWidget* w) {
     if (!qobject_cast<QLineEdit*>(w)) return false;
     if (w->objectName() == "qt_spinbox_lineedit") return true;
     if (qobject_cast<QAbstractSpinBox*>(w->parentWidget())) return true;
+    if (qobject_cast<QComboBox*>(w->parentWidget())) return true;
     return false;
 }
 
@@ -277,7 +278,7 @@ void auditScreen(QWidget* root, const QString& tag, AuditContext& ctx, const QSi
     for (QWidget* w : allWidgets) {
         if (!w || !w->isVisibleTo(root)) continue;
         if (w->width() <= 0 || w->height() <= 0) continue;
-        if (isInternalSpinLineEdit(w)) continue;
+        if (isInternalCompositeLineEdit(w)) continue;
         if (isInsideHeaderOrTabBar(w)) continue;
 
         // Avoid auditing widgets inside a scrolled-out viewport only? Still audit them for width/height!
@@ -535,7 +536,7 @@ void auditScreen(QWidget* root, const QString& tag, AuditContext& ctx, const QSi
                     auto* sib = qobject_cast<QWidget*>(sibObj);
                     if (!sib || sib == w || !sib->isVisibleTo(root)) continue;
                     if (isNonContentContainer(sib) || isIgnoredOverlapWidget(sib)) continue;
-                    if (isInternalSpinLineEdit(sib)) continue;
+                    if (isInternalCompositeLineEdit(sib)) continue;
                     auto key = std::minmax(w, sib);
                     if (!checkedPairs.insert(key).second) continue;
                     QRect inter = w->geometry().intersected(sib->geometry());
@@ -729,7 +730,7 @@ int main(int argc, char* argv[]) {
     int firstProdId = getFirstActiveProductId(db, firstProdCode, firstProdName);
 
     // Fetch real inbound/outbound/delivery/shipment records
-    int inTxnId = 0, outTxnId = 0, delivId = 0, shipId = 0;
+    int inTxnId = 0, delivId = 0, shipId = 0;
     QString inOrderCode, inCustCode, inOrderDate, inStatus;
     QString outOrderCode, outCustCode, outOrderDate, outStatus;
     QString delivCode, delivExpected, delivActual, delivStatus;
@@ -750,7 +751,6 @@ int main(int argc, char* argv[]) {
     }
     if (const Table* t = db.getTable("outbound_transaction"); t && t->getRowCount() > 0) {
         for (const auto& r : t->view()) {
-            outTxnId = getIntVal(r, "outbound_id", 0);
             outOrderCode = getStrVal(r, "outbound_code");
             outOrderDate = getStrVal(r, "order_at");
             outStatus = getStrVal(r, "status");

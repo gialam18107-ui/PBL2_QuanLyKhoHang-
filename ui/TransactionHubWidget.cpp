@@ -244,12 +244,13 @@ void TransactionHubWidget::setupFilterUI(QVBoxLayout* mainLayout)
 void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
 {
     auto* controlsLayout = new QHBoxLayout();
-    controlsLayout->setSpacing(10);
+    controlsLayout->setSpacing(6);
 
     searchInput = new QLineEdit(this);
-    searchInput->setPlaceholderText("🔍 Tìm nhanh trong bảng kết quả...");
+    searchInput->setPlaceholderText("🔍 Tìm nhanh trên bảng...");
     searchInput->setClearButtonEnabled(true);
-    searchInput->setMaximumWidth(320);
+    searchInput->setMinimumWidth(195);
+    searchInput->setMaximumWidth(280);
     searchInput->setStyleSheet(
         "QLineEdit {"
         "  padding: 5px 10px;"
@@ -272,7 +273,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #f8fafc;"
         "  border: 1px solid #cbd5e1;"
         "  border-radius: 6px;"
-        "  padding: 5px 14px;"
+        "  padding: 5px 10px;"
         "  font-size: 13px;"
         "  color: #334155;"
         "}"
@@ -287,7 +288,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #10b981;"
         "  border: none;"
         "  border-radius: 6px;"
-        "  padding: 5px 14px;"
+        "  padding: 5px 10px;"
         "  font-size: 13px;"
         "  color: #ffffff;"
         "  font-weight: 500;"
@@ -303,7 +304,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #f1f5f9;"
         "  border: 1px solid #cbd5e1;"
         "  border-radius: 6px;"
-        "  padding: 5px 12px;"
+        "  padding: 5px 10px;"
         "  font-size: 13px;"
         "  font-weight: 500;"
         "  color: #475569;"
@@ -325,7 +326,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #2563eb;"
         "  border: none;"
         "  border-radius: 6px;"
-        "  padding: 5px 12px;"
+        "  padding: 5px 10px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
         "  color: #ffffff;"
@@ -343,7 +344,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #0284c7;"
         "  border: none;"
         "  border-radius: 6px;"
-        "  padding: 5px 12px;"
+        "  padding: 5px 10px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
         "  color: #ffffff;"
@@ -360,7 +361,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #eff6ff;"
         "  border: 1px solid #93c5fd;"
         "  border-radius: 6px;"
-        "  padding: 5px 12px;"
+        "  padding: 5px 10px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
         "  color: #1d4ed8;"
@@ -377,7 +378,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #f0fdf4;"
         "  border: 1px solid #86efac;"
         "  border-radius: 6px;"
-        "  padding: 5px 12px;"
+        "  padding: 5px 10px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
         "  color: #15803d;"
@@ -394,7 +395,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #fffbeb;"
         "  border: 1px solid #fcd34d;"
         "  border-radius: 6px;"
-        "  padding: 5px 12px;"
+        "  padding: 5px 10px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
         "  color: #b45309;"

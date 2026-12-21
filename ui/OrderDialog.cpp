@@ -502,7 +502,6 @@ QWidget* OrderDialog::createStep2Widget()
     productCombo->setStyleSheet(
         "QComboBox { font-size: 13px; padding: 4px 10px; background-color: #ffffff; color: #0f172a; border: 1.5px solid #94a3b8; border-radius: 6px; }"
         "QComboBox:focus { border: 1.5px solid #2563eb; }"
-        "QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 28px; border-left: 1px solid #cbd5e1; }"
     );
     productCombo->view()->setMinimumWidth(1000);
     productCombo->view()->setTextElideMode(Qt::ElideNone);
@@ -528,7 +527,8 @@ QWidget* OrderDialog::createStep2Widget()
     quantitySpin = new QSpinBox(addBox);
     quantitySpin->setRange(1, 99999);
     quantitySpin->setValue(1);
-    quantitySpin->setMinimumWidth(110);
+    quantitySpin->setMinimumWidth(100);
+    quantitySpin->setMaximumWidth(120);
     quantitySpin->setMinimumHeight(34);
     quantitySpin->setAlignment(Qt::AlignCenter);
     quantitySpin->setStyleSheet("font-size: 13px; font-weight: 600; padding: 2px 6px; border: 1.5px solid #94a3b8; border-radius: 6px;");
@@ -1937,7 +1937,7 @@ CompletionConfirmationDialog::CompletionConfirmationDialog(
     : QDialog(parent)
 {
     setWindowTitle(isUnderFulfilled ? "⚠️ Cảnh Báo Chưa Đủ Số Lượng: " + itemCode : "Xác Nhận Hoàn Thành: " + itemCode);
-    setMinimumWidth(500);
+    setMinimumWidth(isUnderFulfilled ? 830 : 540);
     setStyleSheet(commonDialogStyleSheet());
 
     auto* layout = new QVBoxLayout(this);
@@ -1968,7 +1968,7 @@ CompletionConfirmationDialog::CompletionConfirmationDialog(
         msgLabel->setStyleSheet("font-size: 13px; color: #1e293b; line-height: 1.4;");
         layout->addWidget(msgLabel);
 
-        confirmCheck = new QCheckBox("Tôi xác nhận và đồng ý hoàn tất đơn hàng này dù chưa đủ số lượng kế hoạch (đóng đơn & khóa vĩnh viễn các đợt vận chuyển).", this);
+        confirmCheck = new QCheckBox("Tôi xác nhận và đồng ý hoàn tất đơn hàng này dù chưa đủ số lượng kế hoạch (đóng đơn && khóa vĩnh viễn các đợt vận chuyển).", this);
         confirmCheck->setStyleSheet("font-weight: 600; font-size: 13px; color: #b91c1c; padding: 6px 0;");
         layout->addWidget(confirmCheck);
     } else {
@@ -2025,7 +2025,7 @@ CancellationConfirmationDialog::CancellationConfirmationDialog(
     : QDialog(parent)
 {
     setWindowTitle("⚠️ Xác Nhận Hủy: " + itemCode);
-    setMinimumWidth(500);
+    setMinimumWidth(650);
     setStyleSheet(commonDialogStyleSheet());
 
     auto* layout = new QVBoxLayout(this);
@@ -2118,7 +2118,7 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
     titleLbl->setStyleSheet("font-size: 16px; font-weight: 700; color: #0f172a;");
     mainLayout->addWidget(titleLbl);
 
-    auto* group = new QGroupBox("Thông tin đợt vận chuyển & thời gian thực tế", this);
+    auto* group = new QGroupBox("Thông tin đợt vận chuyển && thời gian thực tế", this);
     auto* grid = new QGridLayout(group);
     grid->setHorizontalSpacing(14);
     grid->setVerticalSpacing(9);
@@ -2326,8 +2326,8 @@ LogisticsProductStatusSummaryDialog::LogisticsProductStatusSummaryDialog(
       summaryTable(nullptr), totalCountLabel(nullptr)
 {
     setWindowTitle(QString("Chi Tiết Số Lượng Từng Đợt - %1").arg(batchCodeStr));
-    resize(840, 480);
-    setMinimumSize(700, 360);
+    resize(980, 500);
+    setMinimumSize(860, 380);
     setStyleSheet(commonDialogStyleSheet());
 
     setupUI();
@@ -2366,6 +2366,7 @@ void LogisticsProductStatusSummaryDialog::setupUI()
     summaryTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     summaryTable->verticalHeader()->setVisible(false);
     summaryTable->horizontalHeader()->setHighlightSections(false);
+    summaryTable->horizontalHeader()->setMinimumSectionSize(75);
     summaryTable->horizontalHeader()->setStretchLastSection(false);
     summaryTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     summaryTable->setStyleSheet(
@@ -2457,13 +2458,13 @@ void LogisticsProductStatusSummaryDialog::loadData()
         summaryTable->setItem(i, 7, itTot);
     }
 
-    summaryTable->setColumnWidth(0, 130);
-    summaryTable->setColumnWidth(2, 90);
-    summaryTable->setColumnWidth(3, 90);
-    summaryTable->setColumnWidth(4, 135);
-    summaryTable->setColumnWidth(5, 135);
-    summaryTable->setColumnWidth(6, 115);
-    summaryTable->setColumnWidth(7, 95);
+    summaryTable->setColumnWidth(0, 150);
+    summaryTable->setColumnWidth(2, 88);
+    summaryTable->setColumnWidth(3, 88);
+    summaryTable->setColumnWidth(4, 85);
+    summaryTable->setColumnWidth(5, 85);
+    summaryTable->setColumnWidth(6, 85);
+    summaryTable->setColumnWidth(7, 110);
 
     if (totalCountLabel) {
         totalCountLabel->setText(
@@ -2594,7 +2595,13 @@ DetailInspectionDialog::DetailInspectionDialog(
         }
     }
     table->resizeColumnsToContents();
-    if (table->columnWidth(2) < 220) table->setColumnWidth(2, 220);
+    table->horizontalHeader()->setStretchLastSection(false);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
+    table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    table->setColumnWidth(0, 145);
+    table->setColumnWidth(1, 155);
+    table->setColumnWidth(3, 105);
+    table->setColumnWidth(4, 105);
 
     mainLayout->addWidget(table, 1);
 
@@ -3445,7 +3452,7 @@ void SimulationToolDialog::setupUI()
     batchMissingSummaryLabel->setStyleSheet("font-size: 13px; color: #334155; line-height: 1.4;");
     batchLayout->addWidget(batchMissingSummaryLabel);
 
-    batchAutoReceiveBtn = new QPushButton("⚡ Sinh & Nhận đủ toàn bộ số lượng còn thiếu", batchBox);
+    batchAutoReceiveBtn = new QPushButton("⚡ Sinh && Nhận đủ toàn bộ số lượng còn thiếu", batchBox);
     batchAutoReceiveBtn->setCursor(Qt::PointingHandCursor);
     batchAutoReceiveBtn->setStyleSheet(
         "QPushButton { background-color: #7c3aed; border: none; border-radius: 6px; padding: 9px 20px; font-size: 13px; font-weight: 600; color: #ffffff; }"
@@ -3457,7 +3464,7 @@ void SimulationToolDialog::setupUI()
 
     tab2Layout->addWidget(batchBox);
     tab2Layout->addStretch();
-    tabWidget->addTab(tab2, "⚡ Sinh Mã & Tạo Hàng Loạt (Công cụ kiểm thử)");
+    tabWidget->addTab(tab2, "⚡ Sinh Mã && Tạo Hàng Loạt (Công cụ kiểm thử)");
 
     mainLayout->addWidget(tabWidget, 1);
 
@@ -4076,7 +4083,7 @@ void UnitEntryDialog::setupUI()
     );
     connect(recordDirectSerialBtn, &QPushButton::clicked, this, &UnitEntryDialog::onDirectSerialEntered);
 
-    openSimulationToolsBtn = new QPushButton("🧪 Bộ Công Cụ Giả Lập & Kiểm Thử ↗", scanBox);
+    openSimulationToolsBtn = new QPushButton("🧪 Bộ Công Cụ Giả Lập && Kiểm Thử ↗", scanBox);
     openSimulationToolsBtn->setCursor(Qt::PointingHandCursor);
     openSimulationToolsBtn->setToolTip("Mở cửa sổ công cụ kiểm thử song song: Chọn từ kho, tạo mã ngẫu nhiên, tạo hàng loạt linh kiện");
     openSimulationToolsBtn->setStyleSheet(
@@ -4102,7 +4109,8 @@ void UnitEntryDialog::setupUI()
     auto* batchProductSearchInput = new QLineEdit(tabBatchOverview);
     batchProductSearchInput->setPlaceholderText("🔍 Tìm mặt hàng theo mã hoặc tên...");
     batchProductSearchInput->setClearButtonEnabled(true);
-    batchProductSearchInput->setMaximumWidth(260);
+    batchProductSearchInput->setMinimumWidth(250);
+    batchProductSearchInput->setMaximumWidth(320);
     connect(batchProductSearchInput, &QLineEdit::textChanged, [this](const QString& text) {
         QString q = text.trimmed().toLower();
         for (int r = 0; r < batchOverviewTable->rowCount(); ++r) {
@@ -4164,12 +4172,12 @@ void UnitEntryDialog::setupUI()
     batchOverviewTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Interactive);
     batchOverviewTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Interactive);
 
-    batchOverviewTable->setColumnWidth(0, 130); // Mã SP
+    batchOverviewTable->setColumnWidth(0, 155); // Mã SP
     batchOverviewTable->setColumnWidth(2, 95);  // SL Đợt này
     batchOverviewTable->setColumnWidth(3, 105); // Thực nhận / Thực xuất
     batchOverviewTable->setColumnWidth(4, 90);  // Còn thiếu
-    batchOverviewTable->setColumnWidth(5, 235); // Trạng thái ban đầu / Trạng thái đợt (Khả dụng / BH / Lỗi)
-    batchOverviewTable->setColumnWidth(6, 225); // Tồn kho chung
+    batchOverviewTable->setColumnWidth(5, 275); // Trạng thái ban đầu / Trạng thái đợt (Khả dụng / BH / Lỗi)
+    batchOverviewTable->setColumnWidth(6, 250); // Tồn kho chung
     batchOverviewTable->setStyleSheet(
         "QTableWidget { background-color: #ffffff; alternate-background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 13px; }"
         "QHeaderView::section { background-color: #f1f5f9; color: #334155; font-weight: 600; padding: 7px 10px; border: none; border-bottom: 1px solid #cbd5e1; }"
@@ -4288,9 +4296,9 @@ void UnitEntryDialog::setupUI()
     if (hubType == HubType::INBOUND) {
         setupProductEntryTab();
         mainTabWidget->addTab(tabProductEntry, "📥 1. Nhập linh kiện theo Sản phẩm (*)");
-        mainTabWidget->addTab(tabBatchOverview, "📊 2. Tiến độ & Số lượng đợt");
+        mainTabWidget->addTab(tabBatchOverview, "📊 2. Tiến độ && Số lượng đợt");
     } else {
-        mainTabWidget->addTab(tabBatchOverview, "📊 Tiến độ & Số lượng đợt");
+        mainTabWidget->addTab(tabBatchOverview, "📊 Tiến độ && Số lượng đợt");
     }
 
     mainLayout->addWidget(mainTabWidget, 1);
@@ -5273,9 +5281,9 @@ void UnitEntryDialog::setupProductEntryTab()
     prodUnitsTable->setColumnWidth(0, 45);
     prodUnitsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     prodUnitsTable->setColumnWidth(2, 140);
-    prodUnitsTable->setColumnWidth(3, 110);
-    prodUnitsTable->setColumnWidth(4, 110);
-    prodUnitsTable->setColumnWidth(5, 80);
+    prodUnitsTable->setColumnWidth(3, 150);
+    prodUnitsTable->setColumnWidth(4, 115);
+    prodUnitsTable->setColumnWidth(5, 90);
     prodUnitsTable->setStyleSheet(
         "QTableWidget { background-color: #ffffff; alternate-background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; font-size: 12px; }"
         "QHeaderView::section { background-color: #f1f5f9; color: #334155; font-weight: 600; padding: 6px 8px; border: none; border-bottom: 1px solid #cbd5e1; }"

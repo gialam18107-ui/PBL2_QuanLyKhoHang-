@@ -4167,7 +4167,7 @@ void InventoryCheckSimulationDialog::setupUI()
     t2Layout->addWidget(presetGroup);
     t2Layout->addStretch();
 
-    tabWidget->addTab(tab2, "🎲 Sinh mã ngẫu nhiên & Mô phỏng tự động");
+    tabWidget->addTab(tab2, "🎲 Sinh mã ngẫu nhiên && Mô phỏng tự động");
 
     mainLayout->addWidget(tabWidget, 1);
 
@@ -4544,7 +4544,7 @@ InventoryCheckInspectDialog::InventoryCheckInspectDialog(Database* database, con
 {
     setWindowFlags(Qt::Window);
     setWindowTitle(QString("Chi tiết & Đối soát Đợt Kiểm Kê: %1").arg(targetCheckCode));
-    resize(1080, 640);
+    resize(1240, 660);
     setupUI();
     loadCheckData();
 }
@@ -4610,6 +4610,10 @@ void InventoryCheckInspectDialog::setupUI()
     summaryTable->setSelectionMode(QAbstractItemView::SingleSelection);
     summaryTable->verticalHeader()->setDefaultSectionSize(32);
     summaryTable->verticalHeader()->setVisible(false);
+    summaryTable->setStyleSheet(
+        "QTableWidget { background-color: #ffffff; alternate-background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; }"
+        "QHeaderView::section { background-color: #f1f5f9; color: #334155; font-weight: 600; padding: 6px 10px; border: none; border-bottom: 1px solid #cbd5e1; }"
+    );
     TableClipboardHelper::setupClipboardForTable(summaryTable);
     tSumLayout->addWidget(summaryTable, 1);
     tabWidget->addTab(tabSummary, "📦 Tổng Hợp Xử Lý Theo Sản Phẩm");
@@ -4818,7 +4822,7 @@ void InventoryCheckInspectDialog::loadCheckData()
             tabWidget->setTabVisible(0, false); // Hide unit surplus/missing buckets
             tabWidget->setTabVisible(1, true);  // Show quantity inspection matrix
             tabWidget->setTabVisible(2, false); // Hide individual unit table
-            tabWidget->setTabText(1, "📊 Chi Tiết Kiểm Kê Số Lượng & Ghi Chú");
+            tabWidget->setTabText(1, "📊 Chi Tiết Kiểm Kê Số Lượng && Ghi Chú");
             tabWidget->setCurrentIndex(1);
             if (diffOnlyCheck) diffOnlyCheck->setChecked(false); // Show all products with notes
         } else {
@@ -5335,6 +5339,19 @@ void InventoryCheckInspectDialog::renderSummaryTable()
         }
         summaryTable->blockSignals(false);
         summaryTable->setUpdatesEnabled(true);
+    }
+
+    int colCount = summaryTable->columnCount();
+    if (colCount > 1) {
+        summaryTable->resizeColumnsToContents();
+        for (int c = 0; c < colCount - 1; ++c) {
+            summaryTable->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
+            int w = summaryTable->columnWidth(c) + 12;
+            if (c == 0 && w < 48) w = 48;
+            if (c == 1 && w < 155) w = 155;
+            summaryTable->setColumnWidth(c, w);
+        }
+        summaryTable->horizontalHeader()->setSectionResizeMode(colCount - 1, QHeaderView::Stretch);
     }
 }
 

@@ -1398,7 +1398,7 @@ void AdjustmentMovementDetailDialog::setupUI()
     addSerialBtn->setEnabled(!isCompleted);
     addSerialBtn->setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: bold; padding: 6px 16px; border-radius: 4px;");
 
-    openSimulationBtn = new QPushButton("🧪 Bộ Công Cụ Giả Lập & Kiểm Thử ↗", scanBox);
+    openSimulationBtn = new QPushButton("🧪 Bộ Công Cụ Giả Lập && Kiểm Thử ↗", scanBox);
     openSimulationBtn->setCursor(Qt::PointingHandCursor);
     openSimulationBtn->setEnabled(!isCompleted);
     openSimulationBtn->setStyleSheet(

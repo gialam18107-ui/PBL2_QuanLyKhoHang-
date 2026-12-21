@@ -255,12 +255,14 @@ void QueryTableWidget::setupFilterUI(QVBoxLayout* mainLayout)
 void QueryTableWidget::setupToolbarUI(QVBoxLayout* mainLayout)
 {
     controlsLayout = new QHBoxLayout();
-    controlsLayout->setSpacing(8);
+    controlsLayout->setSpacing(6);
 
     searchInput = new QLineEdit(this);
-    searchInput->setPlaceholderText("🔍 Tìm nhanh từ khóa trên bảng...");
+    searchInput->setPlaceholderText("🔍 Tìm nhanh trên bảng...");
     searchInput->setClearButtonEnabled(true);
-    searchInput->setMinimumWidth(260);
+    searchInput->setMinimumWidth(190);
+    searchInput->setMaximumWidth(280);
+    searchInput->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     searchInput->setStyleSheet(
         "QLineEdit {"
         "  padding: 6px 12px;"
@@ -274,6 +276,7 @@ void QueryTableWidget::setupToolbarUI(QVBoxLayout* mainLayout)
     );
 
     countLabel = new QLabel("Tổng cộng: 0 bản ghi", this);
+    countLabel->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Preferred);
     countLabel->setStyleSheet("font-size: 13px; font-weight: 500; color: #475569;");
 
     // CRUD Action Buttons (hidden until configured)

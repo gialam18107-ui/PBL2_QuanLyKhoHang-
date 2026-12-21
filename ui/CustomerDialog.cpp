@@ -39,8 +39,8 @@ CustomerDialog::CustomerDialog(Database* database, CustomerKind initialKind, boo
       emailFieldLabel(nullptr), emailEdit(nullptr), saveBtn(nullptr)
 {
     setWindowTitle("Thêm Mới Khách Hàng / Đối Tác");
-    resize(560, 440);
-    setMinimumWidth(500);
+    resize(600, 440);
+    setMinimumWidth(580);
 
     setupUI(allowSwitchKind);
     kindCombo->setCurrentIndex(initialKind == CustomerKind::BUSINESS ? 1 : 0);
@@ -57,8 +57,8 @@ CustomerDialog::CustomerDialog(Database* database, int editCustomerId, QWidget* 
       emailFieldLabel(nullptr), emailEdit(nullptr), saveBtn(nullptr)
 {
     setWindowTitle("Cập Nhật Thông Tin Liên Hệ Khách Hàng");
-    resize(560, 440);
-    setMinimumWidth(500);
+    resize(600, 440);
+    setMinimumWidth(580);
 
     setupUI(false);
     loadExistingCustomer();
@@ -147,11 +147,12 @@ void CustomerDialog::setupUI(bool allowSwitchKind)
             : "Hệ thống tự động cấp mã định danh duy nhất (IN-xxxxxxx cho Cá nhân, BS-xxxxxxx cho Doanh nghiệp).",
         this
     );
+    descLbl->setWordWrap(true);
     descLbl->setStyleSheet("font-size: 12px; color: #64748b;");
     mainLayout->addWidget(titleLbl);
     mainLayout->addWidget(descLbl);
 
-    auto* formGroup = new QGroupBox("Thông tin hồ sơ & liên hệ", this);
+    auto* formGroup = new QGroupBox("Thông tin hồ sơ && liên hệ", this);
     auto* grid = new QGridLayout(formGroup);
     grid->setContentsMargins(14, 16, 14, 14);
     grid->setHorizontalSpacing(14);
