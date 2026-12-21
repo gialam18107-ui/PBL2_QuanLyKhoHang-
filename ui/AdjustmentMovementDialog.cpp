@@ -325,6 +325,11 @@ void AdjustmentMovementCreateDialog::setupUI()
     connect(reasonCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) { onReasonChanged(); });
     connect(sourceCheckCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) { onCheckChanged(); });
     connect(sourceCheckCombo, &QComboBox::currentTextChanged, [this](const QString&) { onCheckChanged(); });
+
+    for (auto* btn : findChildren<QPushButton*>()) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+    }
 }
 
 void AdjustmentMovementCreateDialog::onReasonChanged()
@@ -1667,6 +1672,12 @@ void AdjustmentMovementDetailDialog::setupUI()
             }
         }
     });
+
+    // Ngăn phím Enter khi quét Serial tự kích nhầm nút khác (VD: nút Xem CHK-...)
+    for (auto* btn : findChildren<QPushButton*>()) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+    }
 }
 
 void AdjustmentMovementDetailDialog::loadMovementDetails()

@@ -4084,6 +4084,12 @@ void UnitEntryDialog::setupUI()
         if (openSimulationToolsBtn) openSimulationToolsBtn->setEnabled(false);
         saveChangesBtn->setVisible(false);
     }
+
+    // Ngăn phím Enter khi quét Serial / tìm SP tự kích nhầm nút khác
+    for (auto* btn : findChildren<QPushButton*>()) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+    }
 }
 
 void UnitEntryDialog::loadBatchData()

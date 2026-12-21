@@ -866,6 +866,26 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "  [OK] 12h. Unified multi-token AND + UTF-8 diacritic-sensitive search verified.\n";
 
+    // 12i. InventoryCheckDetailDialog autoDefault disabled + UnrecordedSurplusDialog ProductPickerWidget
+    {
+        InventoryCheckDetailDialog d(&db, checkId);
+        for (auto* btn : d.findChildren<QPushButton*>()) {
+            assert(!btn->autoDefault() && !btn->isDefault());
+        }
+        d.close();
+
+        std::vector<std::pair<int, QString>> prods;
+        prods.push_back({samplePid, "Sample"});
+        UnrecordedSurplusDialog sd(&db, checkId, prods, samplePid);
+        assert(sd.findChild<QLineEdit*>("productPickerSearch") != nullptr);
+        assert(sd.findChild<QTableWidget*>("productPickerTable") != nullptr);
+        for (auto* btn : sd.findChildren<QPushButton*>()) {
+            assert(!btn->autoDefault() && !btn->isDefault());
+        }
+        sd.close();
+    }
+    std::cout << "  [OK] 12i. Scanner dialog autoDefault=false & UnrecordedSurplusDialog ProductPickerWidget verified.\n";
+
     // ========================================================================
     // 13. Strict Frozen Stock, Post-Check Cycles (Buckets 1-3) & Adj Save/Finalize/Cancel UI
     // ========================================================================

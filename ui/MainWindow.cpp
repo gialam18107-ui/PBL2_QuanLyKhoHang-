@@ -1073,8 +1073,8 @@ void MainWindow::setupPages()
     });
     inventoryCheckWidget->enableBottomDetailPanel(
         "📋 Chọn một đợt kiểm kho ở trên để xem chi tiết số lượng sản phẩm...",
-        {"Mã SP", "Tên sản phẩm", "Tổng tồn HT", "Tổng thực tế", "Tổng chênh lệch", "Tồn tốt HT", "Thực tốt", "Lệch tốt", "Tồn BH HT", "Thực BH", "Lệch BH", "Tồn lỗi/hỏng HT", "Thực lỗi/hỏng", "Lệch lỗi/hỏng", "Ghi chú"},
-        {"product_code", "product_name", "total_system_quan", "total_actual_quan", "total_diff_quan", "system_available_quan", "actual_available_quan", "diff_available", "system_warranty_quan", "actual_warranty_quan", "diff_warranty", "system_scrapped_quan", "actual_scrapped_quan", "diff_scrapped", "note"},
+        {"STT", "Mã sản phẩm", "Tên sản phẩm", "Tổng tồn", "Thực tế", "Tồn", "Thực tế", "Tồn", "Thực tế", "Tồn", "Thực tế", "Ghi chú"},
+        {"stt", "product_code", "product_name", "total_system_quan", "total_actual_quan", "system_available_quan", "actual_available_quan", "system_warranty_quan", "actual_warranty_quan", "system_scrapped_quan", "actual_scrapped_quan", "note"},
         [this](const Record* sel, QLabel* banner, QTableWidget* table) {
             if (!banner || !table) return;
             if (!sel || !db) {
@@ -1093,33 +1093,82 @@ void MainWindow::setupPages()
 
             Vector<Record> qRecs;
             user_query::inventory_check_quantity_query(db, chkId, qRecs);
+            table->setUpdatesEnabled(false);
             table->setRowCount(static_cast<int>(qRecs.size()));
 
-            std::vector<std::string> qKeys = {
-                "product_code", "product_name", "total_system_quan", "total_actual_quan", "total_diff_quan",
-                "system_available_quan", "actual_available_quan", "diff_available",
-                "system_warranty_quan", "actual_warranty_quan", "diff_warranty",
-                "system_scrapped_quan", "actual_scrapped_quan", "diff_scrapped", "note"
+            auto recInt = [](const Record& r, const std::string& key) -> int {
+                return (r.has(key) && holds_alternative<int>(r.get(key))) ? get<int>(r.get(key)) : 0;
+            };
+            auto recStr = [](const Record& r, const std::string& key) -> QString {
+                if (r.has(key) && holds_alternative<std::string>(r.get(key))) {
+                    return QString::fromStdString(get<std::string>(r.get(key)));
+                }
+                return "";
+            };
+            auto makeNumCell = [](int val) {
+                auto* it = new QTableWidgetItem(QString::number(val));
+                it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                return it;
+            };
+            auto makeActCell = [](int actVal, int sysVal) {
+                auto* it = new QTableWidgetItem(QString::number(actVal));
+                it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                if (actVal != sysVal) {
+                    it->setForeground(QBrush(QColor(actVal > sysVal ? "#16a34a" : "#dc2626")));
+                    QFont bf = it->font();
+                    bf.setBold(true);
+                    it->setFont(bf);
+                }
+                return it;
             };
 
             for (size_t r = 0; r < qRecs.size(); ++r) {
                 const auto& rec = qRecs[r];
-                for (size_t c = 0; c < qKeys.size(); ++c) {
-                    QString val = "-";
-                    if (rec.has(qKeys[c])) {
-                        const auto& v = rec.get(qKeys[c]);
-                        if (holds_alternative<int>(v)) val = QString::number(get<int>(v));
-                        else if (holds_alternative<std::string>(v)) val = QString::fromStdString(get<std::string>(v));
-                    }
-                    auto* it = new QTableWidgetItem(val);
-                    if (c >= 2 && c <= 13) it->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-                    table->setItem(static_cast<int>(r), static_cast<int>(c), it);
-                }
+                int row = static_cast<int>(r);
+
+                auto* itStt = new QTableWidgetItem(QString::number(row + 1));
+                itStt->setTextAlignment(Qt::AlignCenter);
+                table->setItem(row, 0, itStt);
+                table->setItem(row, 1, new QTableWidgetItem(recStr(rec, "product_code")));
+                table->setItem(row, 2, new QTableWidgetItem(recStr(rec, "product_name")));
+
+                int sysTot = recInt(rec, "total_system_quan");
+                int actTot = recInt(rec, "total_actual_quan");
+                int sysAvail = recInt(rec, "system_available_quan");
+                int actAvail = recInt(rec, "actual_available_quan");
+                int sysWarr = recInt(rec, "system_warranty_quan");
+                int actWarr = recInt(rec, "actual_warranty_quan");
+                int sysScrap = recInt(rec, "system_scrapped_quan");
+                int actScrap = recInt(rec, "actual_scrapped_quan");
+
+                table->setItem(row, 3, makeNumCell(sysTot));
+                table->setItem(row, 4, makeActCell(actTot, sysTot));
+                table->setItem(row, 5, makeNumCell(sysAvail));
+                table->setItem(row, 6, makeActCell(actAvail, sysAvail));
+                table->setItem(row, 7, makeNumCell(sysWarr));
+                table->setItem(row, 8, makeActCell(actWarr, sysWarr));
+                table->setItem(row, 9, makeNumCell(sysScrap));
+                table->setItem(row, 10, makeActCell(actScrap, sysScrap));
+                table->setItem(row, 11, new QTableWidgetItem(recStr(rec, "note")));
             }
-            table->resizeColumnsToContents();
-            if (table->columnWidth(0) < 185) table->setColumnWidth(0, 185);
+            table->setUpdatesEnabled(true);
         }
     );
+    if (QTableWidget* dt = inventoryCheckWidget->getDetailTable()) {
+        dt->setHorizontalHeader(new GroupedReconcileHeaderView(Qt::Horizontal, dt));
+        dt->horizontalHeader()->setStretchLastSection(false);
+        dt->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
+        dt->setColumnWidth(0, 48);
+        dt->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
+        dt->setColumnWidth(1, 185);
+        dt->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+        for (int c = 3; c <= 10; ++c) {
+            dt->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
+            dt->setColumnWidth(c, 74);
+        }
+        dt->horizontalHeader()->setSectionResizeMode(11, QHeaderView::Stretch);
+        dt->verticalHeader()->setDefaultSectionSize(32);
+    }
     stackedWidget->addWidget(inventoryCheckWidget);
 
     // ========================================================
@@ -1131,9 +1180,23 @@ void MainWindow::setupPages()
         this
     );
     inventoryCheckQuantityWidget->setColumns(
-        {"Mã đợt kiểm", "Mã sản phẩm", "Tên sản phẩm", "Tổng tồn HT", "Tổng thực tế", "Tổng chênh lệch", "Tồn tốt HT", "Thực tốt", "Lệch tốt", "Tồn BH HT", "Thực BH", "Lệch BH", "Tồn lỗi/hỏng HT", "Thực lỗi/hỏng", "Lệch lỗi/hỏng", "Ghi chú"},
-        {"check_code", "product_code", "product_name", "total_system_quan", "total_actual_quan", "total_diff_quan", "system_available_quan", "actual_available_quan", "diff_available", "system_warranty_quan", "actual_warranty_quan", "diff_warranty", "system_scrapped_quan", "actual_scrapped_quan", "diff_scrapped", "note"}
+        {"Mã đợt kiểm", "Mã sản phẩm", "Tên sản phẩm", "Tổng tồn", "Thực tế", "Tồn", "Thực tế", "Tồn", "Thực tế", "Tồn", "Thực tế", "Ghi chú"},
+        {"check_code", "product_code", "product_name", "total_system_quan", "total_actual_quan", "system_available_quan", "actual_available_quan", "system_warranty_quan", "actual_warranty_quan", "system_scrapped_quan", "actual_scrapped_quan", "note"}
     );
+    if (QTableWidget* qt = inventoryCheckQuantityWidget->getTableWidget()) {
+        inventoryCheckQuantityWidget->setCustomHeader(new GroupedReconcileHeaderView(Qt::Horizontal, qt));
+        qt->horizontalHeader()->setStretchLastSection(false);
+        qt->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
+        qt->setColumnWidth(0, 150);
+        qt->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
+        qt->setColumnWidth(1, 185);
+        qt->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+        for (int c = 3; c <= 10; ++c) {
+            qt->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
+            qt->setColumnWidth(c, 74);
+        }
+        qt->horizontalHeader()->setSectionResizeMode(11, QHeaderView::Stretch);
+    }
     inventoryCheckQuantityWidget->setFilterColumns({
         {"Mã đợt kiểm", "check_code", FilterType::EXACT_TEXT, {}},
         {"Mã sản phẩm", "product_code", FilterType::EXACT_TEXT, {}}

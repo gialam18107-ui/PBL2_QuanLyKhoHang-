@@ -496,6 +496,30 @@ void QueryTableWidget::setColumns(const QStringList& displayHeaders, const std::
     tableWidget->setHorizontalHeaderLabels(headers);
 }
 
+void QueryTableWidget::setCustomHeader(QHeaderView* header)
+{
+    hasCustomHeader = (header != nullptr);
+    if (!header) return;
+
+    tableWidget->setHorizontalHeader(header);
+    header->setHighlightSections(false);
+    connect(header, &QHeaderView::sectionClicked, [this](int logicalIndex) {
+        if (logicalIndex < 0 || logicalIndex >= static_cast<int>(keys.size())) return;
+        if (cachedRecords.empty()) return;
+
+        if (currentSortColumn == logicalIndex) {
+            currentSortAscending = !currentSortAscending;
+        } else {
+            currentSortColumn = logicalIndex;
+            currentSortAscending = true;
+        }
+
+        user_query::sort_query_results(cachedRecords, keys[logicalIndex], currentSortAscending);
+        renderRows();
+        tableWidget->horizontalHeader()->setSortIndicator(currentSortColumn, currentSortAscending ? Qt::AscendingOrder : Qt::DescendingOrder);
+    });
+}
+
 void QueryTableWidget::setFilterColumns(const std::vector<FilterColumnDef>& defs)
 {
     filterDefs = defs;
@@ -675,6 +699,9 @@ void QueryTableWidget::renderRows()
     int rowCount = static_cast<int>(cachedRecords.size());
     tableWidget->setRowCount(rowCount);
 
+    const bool isGroupedInventoryMatrix =
+        hasCustomHeader && keys.size() >= 11 && keys[3] == "total_system_quan";
+
     for (size_t r = 0; r < cachedRecords.size(); ++r) {
         const auto& rec = cachedRecords[r];
         for (size_t c = 0; c < keys.size(); ++c) {
@@ -701,35 +728,52 @@ void QueryTableWidget::renderRows()
                     item->setFont(QFont(font().family(), font().pointSize(), QFont::Bold));
                 }
             }
+            if (isGroupedInventoryMatrix && c >= 3 && c <= 10) {
+                item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                if (c == 4 || c == 6 || c == 8 || c == 10) {
+                    bool okAct = false, okSys = false;
+                    int actVal = text.toInt(&okAct);
+                    QTableWidgetItem* sysItem = tableWidget->item(static_cast<int>(r), static_cast<int>(c - 1));
+                    int sysVal = sysItem ? sysItem->text().toInt(&okSys) : 0;
+                    if (okAct && okSys && actVal != sysVal) {
+                        item->setForeground(QBrush(QColor(actVal > sysVal ? "#16a34a" : "#dc2626")));
+                        QFont bf = item->font();
+                        bf.setBold(true);
+                        item->setFont(bf);
+                    }
+                }
+            }
             tableWidget->setItem(static_cast<int>(r), static_cast<int>(c), item);
         }
     }
 
-    if (rowCount <= 100) {
-        tableWidget->resizeColumnsToContents();
-    } else {
-        for (int c = 0; c < tableWidget->columnCount(); ++c) {
-            int maxLen = static_cast<int>(headers.value(c).length());
-            int sampleLimit = std::min(rowCount, 200);
-            for (int r = 0; r < sampleLimit; ++r) {
-                QTableWidgetItem* item = tableWidget->item(r, c);
-                if (item) maxLen = std::max(maxLen, static_cast<int>(item->text().length()));
+    if (!hasCustomHeader) {
+        if (rowCount <= 100) {
+            tableWidget->resizeColumnsToContents();
+        } else {
+            for (int c = 0; c < tableWidget->columnCount(); ++c) {
+                int maxLen = static_cast<int>(headers.value(c).length());
+                int sampleLimit = std::min(rowCount, 200);
+                for (int r = 0; r < sampleLimit; ++r) {
+                    QTableWidgetItem* item = tableWidget->item(r, c);
+                    if (item) maxLen = std::max(maxLen, static_cast<int>(item->text().length()));
+                }
+                int estimatedWidth = std::max(120, maxLen * 10 + 24);
+                tableWidget->setColumnWidth(c, std::min(estimatedWidth, 400));
             }
-            int estimatedWidth = std::max(120, maxLen * 10 + 24);
-            tableWidget->setColumnWidth(c, std::min(estimatedWidth, 400));
         }
-    }
 
-    for (int c = 0; c < tableWidget->columnCount(); ++c) {
-        QString colKey = (c < static_cast<int>(keys.size())) ? UiLocalization::stripTablePrefix(keys[c]) : QString();
-        int minColW = 120;
-        if (colKey == "product_code") {
-            minColW = 185;
-        } else if (UiLocalization::isStatusColumnKey(colKey.toStdString()) || colKey == "type" || colKey == "reason" || colKey == "check_type") {
-            minColW = 160;
-        }
-        if (tableWidget->columnWidth(c) < minColW) {
-            tableWidget->setColumnWidth(c, minColW);
+        for (int c = 0; c < tableWidget->columnCount(); ++c) {
+            QString colKey = (c < static_cast<int>(keys.size())) ? UiLocalization::stripTablePrefix(keys[c]) : QString();
+            int minColW = 120;
+            if (colKey == "product_code") {
+                minColW = 185;
+            } else if (UiLocalization::isStatusColumnKey(colKey.toStdString()) || colKey == "type" || colKey == "reason" || colKey == "check_type") {
+                minColW = 160;
+            }
+            if (tableWidget->columnWidth(c) < minColW) {
+                tableWidget->setColumnWidth(c, minColW);
+            }
         }
     }
 

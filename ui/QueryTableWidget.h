@@ -67,6 +67,7 @@ public:
 
     void resetFilter();
     QTableWidget* getTableWidget() const { return tableWidget; }
+    void setCustomHeader(QHeaderView* header);
 
     using DetailSelectionCallback = std::function<void(const Record* selectedRecord, QLabel* banner, QTableWidget* detailTable)>;
     void enableBottomDetailPanel(
@@ -127,6 +128,7 @@ private:
     Vector<Record> cachedRecords;
     int currentSortColumn = -1;
     bool currentSortAscending = true;
+    bool hasCustomHeader = false;
 
     std::function<void()> onRefresh;
     FilterCallback onFilter;

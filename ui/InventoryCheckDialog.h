@@ -35,6 +35,7 @@
 #include "schema/UserCreate.h"
 #include "schema/UserUpdate.h"
 #include "schema/UserQuery.h"
+#include "ui/ProductPickerWidget.h"
 
 /**
  * @brief Custom 2-Tier Header View for Product Reconciliation Matrix and Progress Tables.
@@ -132,7 +133,7 @@ private:
     QString selectedCondition;
     std::vector<QString> enteredSerials;
 
-    QComboBox* productCombo = nullptr;
+    ProductPickerWidget* productPicker = nullptr;
     QComboBox* conditionCombo = nullptr;
     QLineEdit* serialEdit = nullptr;
     QPushButton* genSerialBtn = nullptr;

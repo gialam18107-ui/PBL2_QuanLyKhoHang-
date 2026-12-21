@@ -497,7 +497,8 @@ UnrecordedSurplusDialog::UnrecordedSurplusDialog(Database* database, int id, con
     : QDialog(parent), db(database), checkId(id), productList(products), defaultProductId(defaultPid), recorded(false), selectedPid(0)
 {
     setWindowTitle("➕ Ghi Nhận Hàng Thừa Chưa Định Danh");
-    resize(580, 360);
+    resize(860, 560);
+    setMinimumSize(780, 500);
     setStyleSheet(commonDialogStyleSheet());
     setupUI();
 }
@@ -525,21 +526,26 @@ void UnrecordedSurplusDialog::setupUI()
     dLayout->addWidget(descLabel);
     mainLayout->addWidget(descBox);
 
+    auto* pickerLabel = new QLabel("<b>Mặt hàng sản phẩm trong phạm vi kiểm kê (*):</b>", this);
+    pickerLabel->setStyleSheet("color: #1e293b; font-size: 13px;");
+    mainLayout->addWidget(pickerLabel);
+
+    productPicker = new ProductPickerWidget(db, false, this);
+    Vector<int> allowedPids;
+    for (size_t i = 0; i < productList.size(); ++i) {
+        allowedPids.push_back(productList[i].first);
+    }
+    productPicker->setAllowedProductIds(allowedPids);
+    if (defaultProductId > 0) {
+        productPicker->selectProductById(defaultProductId);
+    }
+    mainLayout->addWidget(productPicker, 1);
+
     auto* formLayout = new QGridLayout();
     formLayout->setHorizontalSpacing(14);
-    formLayout->setVerticalSpacing(12);
+    formLayout->setVerticalSpacing(10);
 
-    formLayout->addWidget(new QLabel("Mặt hàng sản phẩm (*):"), 0, 0);
-    productCombo = new QComboBox(this);
-    int selIdx = 0;
-    for (size_t i = 0; i < productList.size(); ++i) {
-        productCombo->addItem(productList[i].second, productList[i].first);
-        if (productList[i].first == defaultProductId) selIdx = static_cast<int>(i);
-    }
-    if (productCombo->count() > 0) productCombo->setCurrentIndex(selIdx);
-    formLayout->addWidget(productCombo, 0, 1);
-
-    formLayout->addWidget(new QLabel("Mã Serial (SN) (*):"), 1, 0);
+    formLayout->addWidget(new QLabel("Mã Serial (SN) (*):"), 0, 0);
     auto* snLayout = new QHBoxLayout();
     serialEdit = new QLineEdit(this);
     serialEdit->setPlaceholderText("VD: SN-ABC1234 (đúng chuẩn SN-XXXXXXX)...");
@@ -548,19 +554,19 @@ void UnrecordedSurplusDialog::setupUI()
     connect(genSerialBtn, &QPushButton::clicked, this, &UnrecordedSurplusDialog::onGenerateSerial);
     snLayout->addWidget(serialEdit, 1);
     snLayout->addWidget(genSerialBtn);
-    formLayout->addLayout(snLayout, 1, 1);
+    formLayout->addLayout(snLayout, 0, 1);
 
-    formLayout->addWidget(new QLabel("Tình trạng thực tế (*):"), 2, 0);
+    formLayout->addWidget(new QLabel("Tình trạng thực tế (*):"), 1, 0);
     conditionCombo = new QComboBox(this);
     conditionCombo->addItem("Khả dụng (Sẵn sàng bán)", "AVAILABLE");
     conditionCombo->addItem("Bảo hành (Cần kiểm tra)", "WARRANTY");
     conditionCombo->addItem("Lỗi/hỏng", "SCRAPPED");
-    formLayout->addWidget(conditionCombo, 2, 1);
+    formLayout->addWidget(conditionCombo, 1, 1);
 
-    formLayout->addWidget(new QLabel("Ghi chú chi tiết:"), 3, 0);
+    formLayout->addWidget(new QLabel("Ghi chú chi tiết:"), 2, 0);
     noteEdit = new QLineEdit(this);
     noteEdit->setPlaceholderText("VD: Phát hiện nguyên seal trong thùng góc kho...");
-    formLayout->addWidget(noteEdit, 3, 1);
+    formLayout->addWidget(noteEdit, 2, 1);
 
     mainLayout->addLayout(formLayout);
 
@@ -575,6 +581,11 @@ void UnrecordedSurplusDialog::setupUI()
 
     connect(confirmBtn, &QPushButton::clicked, this, &UnrecordedSurplusDialog::onConfirm);
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+
+    for (auto* btn : findChildren<QPushButton*>()) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+    }
 }
 
 void UnrecordedSurplusDialog::onGenerateSerial()
@@ -586,7 +597,12 @@ void UnrecordedSurplusDialog::onGenerateSerial()
 
 void UnrecordedSurplusDialog::onConfirm()
 {
-    if (!productCombo || productCombo->currentIndex() < 0) {
+    if (!productPicker || !productPicker->hasSelection()) {
+        QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm trong danh sách đợt kiểm kê.");
+        return;
+    }
+    int pid = ProductPickerWidget::recInt(productPicker->getSelectedProduct(), "product_id", 0);
+    if (pid <= 0) {
         QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm trong danh sách đợt kiểm kê.");
         return;
     }
@@ -602,7 +618,7 @@ void UnrecordedSurplusDialog::onConfirm()
         return;
     }
 
-    selectedPid = productCombo->currentData().toInt();
+    selectedPid = pid;
     selectedCondition = conditionCombo ? conditionCombo->currentData().toString() : "AVAILABLE";
     enteredSerials.clear();
     enteredSerials.push_back(sn);
@@ -2073,6 +2089,12 @@ void InventoryCheckDetailDialog::setupUI()
     connect(reconciliationBtn, &QPushButton::clicked, this, &InventoryCheckDetailDialog::onOpenReconciliationDialog);
     connect(completeCheckBtn, &QPushButton::clicked, this, &InventoryCheckDetailDialog::onCompleteCheck);
     connect(closeBtn, &QPushButton::clicked, this, &InventoryCheckDetailDialog::reject);
+
+    // Ngăn phím Enter khi quét Serial / tìm kiếm tự kích nhầm nút đầu tiên (VD: "Sửa lý do")
+    for (auto* btn : findChildren<QPushButton*>()) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+    }
 }
 
 void InventoryCheckDetailDialog::filterUnitsByProduct(int pid, const QString& pCode, const QString& pName)
@@ -2814,51 +2836,66 @@ bool InventoryCheckDetailDialog::processUnitScan(const QString& sn, const QStrin
         // Brand-new unrecorded strange unit!
         QDialog promptDlg(this);
         promptDlg.setWindowTitle("⭐ Phát Hiện Hàng Lạ Chưa Từng Có Trong Kho");
-        promptDlg.resize(520, 260);
+        promptDlg.resize(860, 540);
+        promptDlg.setMinimumSize(780, 480);
 
         auto* pLayout = new QVBoxLayout(&promptDlg);
+        pLayout->setContentsMargins(12, 12, 12, 12);
+        pLayout->setSpacing(10);
         auto* pLabel = new QLabel(
-            QString("Mã Serial <b>[%1]</b> hoàn toàn chưa từng tồn tại trong hệ thống kho.<br><br>"
+            QString("Mã Serial <b>[%1]</b> hoàn toàn chưa từng tồn tại trong hệ thống kho.<br>"
                     "Đây là linh kiện mới chưa định danh. "
-                    "Linh kiện này phải thuộc một trong các sản phẩm thuộc phạm vi kiểm kê đã khai báo:").arg(cleanSn),
+                    "Vui lòng chọn sản phẩm thuộc phạm vi kiểm kê đã khai báo:").arg(cleanSn),
             &promptDlg
         );
         pLabel->setWordWrap(true);
         pLayout->addWidget(pLabel);
 
-        auto* formLayout = new QFormLayout();
-        auto* prodCombo = new QComboBox(&promptDlg);
+        auto* prodPicker = new ProductPickerWidget(db, false, &promptDlg);
+        Vector<int> allowedPids;
         for (const auto& item : checkProductItems) {
-            prodCombo->addItem(QString("[%1] %2").arg(item.productCode, item.productName), item.productId);
+            allowedPids.push_back(item.productId);
         }
+        prodPicker->setAllowedProductIds(allowedPids);
         if (currentFilterProductId > 0) {
-            int idx = prodCombo->findData(currentFilterProductId);
-            if (idx >= 0) prodCombo->setCurrentIndex(idx);
+            prodPicker->selectProductById(currentFilterProductId);
         }
-        formLayout->addRow("Sản phẩm:", prodCombo);
+        prodPicker->onQuickAddRequested = [&promptDlg, prodPicker](const Record&, bool) {
+            if (prodPicker->hasSelection()) promptDlg.accept();
+        };
+        pLayout->addWidget(prodPicker, 1);
+
+        auto* actionRow = new QHBoxLayout();
+        actionRow->setSpacing(10);
+        actionRow->addWidget(new QLabel("<b>Tình trạng thực tế:</b>", &promptDlg));
 
         auto* condCombo = new QComboBox(&promptDlg);
         condCombo->addItem("Khả dụng (Sẵn sàng bán)", "AVAILABLE");
         condCombo->addItem("Bảo hành (Cần kiểm tra)", "WARRANTY");
         condCombo->addItem("Lỗi/hỏng", "SCRAPPED");
-        formLayout->addRow("Tình trạng thực tế:", condCombo);
-        pLayout->addLayout(formLayout);
+        condCombo->setMinimumWidth(210);
+        actionRow->addWidget(condCombo);
+        actionRow->addStretch();
 
-        auto* btnBox = new QHBoxLayout();
-        btnBox->addStretch();
         auto* btnOk = new QPushButton("✅ Thêm vào danh sách kiểm kê (Chưa lưu)", &promptDlg);
         btnOk->setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 600; padding: 6px 14px; border-radius: 4px;");
+        btnOk->setAutoDefault(false);
+        btnOk->setDefault(false);
         auto* btnCancel = new QPushButton("Hủy", &promptDlg);
-        btnBox->addWidget(btnOk);
-        btnBox->addWidget(btnCancel);
-        pLayout->addLayout(btnBox);
+        btnCancel->setAutoDefault(false);
+        btnCancel->setDefault(false);
+        actionRow->addWidget(btnOk);
+        actionRow->addWidget(btnCancel);
+        pLayout->addLayout(actionRow);
 
         connect(btnOk, &QPushButton::clicked, &promptDlg, &QDialog::accept);
         connect(btnCancel, &QPushButton::clicked, &promptDlg, &QDialog::reject);
 
         if (promptDlg.exec() != QDialog::Accepted) return false;
+        if (!prodPicker->hasSelection()) return false;
 
-        int chosenPid = prodCombo->currentData().toInt();
+        int chosenPid = ProductPickerWidget::recInt(prodPicker->getSelectedProduct(), "product_id", 0);
+        if (chosenPid <= 0) return false;
         QString chosenCond = condCombo->currentData().toString();
 
         int targetCqId = 0;
@@ -4604,28 +4641,31 @@ void InventoryCheckInspectDialog::setupUI()
     connect(matrixSearchEdit, &QLineEdit::textChanged, [this](const QString& text) {
         const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < matrixTable->rowCount(); ++r) {
-            matrixTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(matrixTable, r, tokens, {0, 1}));
+            matrixTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(matrixTable, r, tokens, {1, 2}));
         }
     });
     matrixFilterBar->addWidget(matrixSearchEdit);
     t1Layout->addLayout(matrixFilterBar);
 
     matrixTable = new QTableWidget(tab1);
-    matrixTable->setColumnCount(15);
+    matrixTable->setHorizontalHeader(new GroupedReconcileHeaderView(Qt::Horizontal, matrixTable));
+    matrixTable->setColumnCount(12);
     matrixTable->setHorizontalHeaderLabels({
-        "Mã SP", "Tên sản phẩm",
-        "Tổng tồn HT", "Tổng thực tế", "Tổng chênh lệch",
-        "HT (Khả dụng)", "Thực (Khả dụng)", "Lệch KD",
-        "HT (Bảo hành)", "Thực (Bảo hành)", "Lệch BH",
-        "HT (Lỗi/hỏng)", "Thực (Lỗi/hỏng)", "Lệch L/H",
-        "Ghi chú kiểm kê"
+        "STT", "Mã sản phẩm", "Tên sản phẩm", "Tổng tồn", "Thực tế",
+        "Tồn", "Thực tế", "Tồn", "Thực tế", "Tồn", "Thực tế",
+        "Ghi chú"
     });
-    matrixTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    matrixTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    for (int c = 2; c < 14; ++c) {
-        matrixTable->horizontalHeader()->setSectionResizeMode(c, QHeaderView::ResizeToContents);
+    matrixTable->horizontalHeader()->setStretchLastSection(false);
+    matrixTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
+    matrixTable->setColumnWidth(0, 48);
+    matrixTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
+    matrixTable->setColumnWidth(1, 185);
+    matrixTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
+    for (int c = 3; c <= 10; ++c) {
+        matrixTable->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
+        matrixTable->setColumnWidth(c, 74);
     }
-    matrixTable->horizontalHeader()->setSectionResizeMode(14, QHeaderView::Stretch);
+    matrixTable->horizontalHeader()->setSectionResizeMode(11, QHeaderView::Stretch);
     matrixTable->setAlternatingRowColors(true);
     matrixTable->setSelectionMode(QAbstractItemView::SingleSelection);
     TableClipboardHelper::setupClipboardForTable(matrixTable);
@@ -4703,8 +4743,8 @@ void InventoryCheckInspectDialog::setupUI()
 
     connect(matrixTable, &QTableWidget::itemSelectionChanged, [this]() {
         int r = matrixTable->currentRow();
-        if (r >= 0 && matrixTable->item(r, 0)) {
-            int pid = matrixTable->item(r, 0)->data(Qt::UserRole).toInt();
+        if (r >= 0 && matrixTable->item(r, 1)) {
+            int pid = matrixTable->item(r, 1)->data(Qt::UserRole).toInt();
             for (const auto& m : matrixList) {
                 if (m.productId == pid) {
                     selectedPid = m.productId;
@@ -4876,50 +4916,49 @@ void InventoryCheckInspectDialog::renderMatrixTable()
     for (int r = 0; r < static_cast<int>(displayList.size()); ++r) {
         const auto& m = displayList[r];
 
+        auto* sttItem = new QTableWidgetItem(QString::number(r + 1));
+        sttItem->setTextAlignment(Qt::AlignCenter);
+        matrixTable->setItem(r, 0, sttItem);
+
         auto* codeItem = new QTableWidgetItem(m.code);
         codeItem->setData(Qt::UserRole, m.productId);
-        matrixTable->setItem(r, 0, codeItem);
-        matrixTable->setItem(r, 1, new QTableWidgetItem(m.name));
+        matrixTable->setItem(r, 1, codeItem);
+        matrixTable->setItem(r, 2, new QTableWidgetItem(m.name));
 
         int sysTot = m.sysAvail + m.sysWarr + m.sysScrap;
         int actTot = m.actAvail + m.actWarr + m.actScrap;
-        int diffTot = actTot - sysTot;
 
-        auto setCell = [this, r](int col, int val, int diff) {
+        auto setSysCell = [this, r](int col, int val) {
             auto* item = new QTableWidgetItem(QString::number(val));
             item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-            if (col == 4 || col == 7 || col == 10 || col == 13) {
-                if (diff > 0) {
-                    item->setText("+" + QString::number(diff));
-                    item->setForeground(QBrush(QColor("#16a34a"))); // Green
-                    item->setFont(boldCellFont());
-                } else if (diff < 0) {
-                    item->setText(QString::number(diff));
-                    item->setForeground(QBrush(QColor("#dc2626"))); // Red
-                    item->setFont(boldCellFont());
-                } else {
-                    item->setForeground(QBrush(QColor("#64748b"))); // Grey
-                }
+            matrixTable->setItem(r, col, item);
+        };
+        auto setActCell = [this, r](int col, int actVal, int sysVal) {
+            auto* item = new QTableWidgetItem(QString::number(actVal));
+            item->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            if (actVal > sysVal) {
+                item->setForeground(QBrush(QColor("#16a34a")));
+                item->setFont(boldCellFont());
+            } else if (actVal < sysVal) {
+                item->setForeground(QBrush(QColor("#dc2626")));
+                item->setFont(boldCellFont());
             }
             matrixTable->setItem(r, col, item);
         };
 
-        setCell(2, sysTot, 0);
-        setCell(3, actTot, 0);
-        setCell(4, diffTot, diffTot);
+        setSysCell(3, sysTot);
+        setActCell(4, actTot, sysTot);
 
-        setCell(5, m.sysAvail, 0);
-        setCell(6, m.actAvail, 0);
-        setCell(7, m.diffAvail, m.diffAvail);
+        setSysCell(5, m.sysAvail);
+        setActCell(6, m.actAvail, m.sysAvail);
 
-        setCell(8, m.sysWarr, 0);
-        setCell(9, m.actWarr, 0);
-        setCell(10, m.diffWarr, m.diffWarr);
+        setSysCell(7, m.sysWarr);
+        setActCell(8, m.actWarr, m.sysWarr);
 
-        setCell(11, m.sysScrap, 0);
-        setCell(12, m.actScrap, 0);
-        setCell(13, m.diffScrap, m.diffScrap);
-        matrixTable->setItem(r, 14, new QTableWidgetItem(m.note));
+        setSysCell(9, m.sysScrap);
+        setActCell(10, m.actScrap, m.sysScrap);
+
+        matrixTable->setItem(r, 11, new QTableWidgetItem(m.note));
     }
     matrixTable->blockSignals(false);
     matrixTable->setUpdatesEnabled(true);
