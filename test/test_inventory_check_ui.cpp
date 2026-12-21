@@ -37,6 +37,7 @@
 #include "ui/OrderDialog.h"
 #include "ui/SearchMatchHelper.h"
 #include "ui/TableClipboardHelper.h"
+#include "ui/TransactionHubWidget.h"
 #include "ui/UiLocalization.h"
 
 namespace {
@@ -1618,6 +1619,321 @@ int main(int argc, char* argv[]) {
             assert(foundLegitA && !foundForeignB);
         }
         std::cout << "  [OK] 13d. AdjustmentMovementDetailDialog Save/Finalize/Cancel, no partial CSV writes & logistics product filter verified.\n";
+    }
+
+    // ========================================================================
+    // 14. Strict Option A Parent-Child Lifecycle, Locked Notes & UI Sync Tests
+    // ========================================================================
+    std::cout << "\n------------------------------------------------------------------------------\n";
+    std::cout << "  14. Strict Option A Parent-Child Lifecycle, Locked Notes & UI Sync\n";
+    std::cout << "------------------------------------------------------------------------------\n";
+    {
+        auto comboHasData = [](QComboBox* cb, const QString& val) -> bool {
+            return cb && cb->findData(val) >= 0;
+        };
+
+        std::string bsCustCode, inCustCode;
+        for (const auto& c : custTbl->view()) {
+            int cid = (c.has("customer_id") && std::holds_alternative<int>(c.get("customer_id")))
+                ? std::get<int>(c.get("customer_id")) : 0;
+            if (cid <= 0 || !c.has("customer_code") || !std::holds_alternative<std::string>(c.get("customer_code"))) continue;
+            std::string code = std::get<std::string>(c.get("customer_code"));
+            if (code == "BS-0000000") continue;
+            if (code.rfind("BS-", 0) == 0 && bsCustCode.empty()) bsCustCode = code;
+            if (code.rfind("IN-", 0) == 0 && inCustCode.empty()) inCustCode = code;
+        }
+        assert(!bsCustCode.empty() && !inCustCode.empty());
+
+        // Pick one active product (is_sold == true)
+        int actPid = 0;
+        for (const auto& p : prodTbl->view()) {
+            bool sold = p.has("is_sold") && std::holds_alternative<bool>(p.get("is_sold")) ? std::get<bool>(p.get("is_sold")) : false;
+            if (sold) {
+                actPid = std::get<int>(p.get("product_id"));
+                break;
+            }
+        }
+        assert(actPid > 0);
+
+        const Table* outTxnTbl = db.getTable("outbound_transaction");
+        const Table* shipTbl = db.getTable("shipment");
+        const Table* adjMovTbl = db.getTable("adjustment_movement");
+        assert(outTxnTbl && shipTbl && adjMovTbl);
+
+        // 14a. Strict Option A: Inbound order with 2 delivery batches (D01, D02)
+        Vector<Pair<int, int>> inPlan;
+        inPlan.push_back(Pair<int, int>(actPid, 4));
+        Vector<user_create::LogisticsBatchInput> inBatches;
+        user_create::LogisticsBatchInput b1, b2;
+        b1.expectedDate = "2026-11-22";
+        b1.items.push_back(Pair<int, int>(actPid, 2));
+        b2.expectedDate = "2026-11-25";
+        b2.items.push_back(Pair<int, int>(actPid, 2));
+        inBatches.push_back(b1);
+        inBatches.push_back(b2);
+
+        OperationResult rIn14 = user_create::createInboundOrderWithDeliveries(
+            &db, "PURCHASING", bsCustCode, inPlan, inBatches, "2026-11-20", "14a init note");
+        assert(rIn14.success);
+        size_t inPos = rIn14.message.find("IN-");
+        assert(inPos != std::string::npos);
+        std::string in14Code = rIn14.message.substr(inPos);
+        auto in14View = inTxnTbl->view("inbound_code", Value(in14Code));
+        assert(!in14View.empty());
+        int in14Id = std::get<int>((*in14View.begin()).get("inbound_transaction_id"));
+
+        std::vector<std::pair<int, std::string>> dList;
+        for (const auto& dr : delTbl->view("inbound_transaction_id", Value(in14Id))) {
+            dList.push_back({std::get<int>(dr.get("delivery_id")), std::get<std::string>(dr.get("delivery_code"))});
+        }
+        assert(dList.size() == 2);
+        std::sort(dList.begin(), dList.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+        int d1Id = dList[0].first; std::string d1Code = dList[0].second;
+        int d2Id = dList[1].first; std::string d2Code = dList[1].second;
+
+        // While parent PENDING: COMPLETED not in combo, DB rejects PENDING -> COMPLETED
+        {
+            TransactionStatusDialog dlg(HubType::INBOUND, &db, in14Id,
+                QString::fromStdString(in14Code), QString::fromStdString(bsCustCode), "2026-11-20", "PENDING");
+            auto* cb = dlg.findChild<QComboBox*>();
+            assert(cb && comboHasData(cb, "PENDING") && comboHasData(cb, "PROCESSING") && comboHasData(cb, "CANCELLED"));
+            assert(!comboHasData(cb, "COMPLETED"));
+            assert(!user_update::updateTransactionStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
+            dlg.close();
+        }
+
+        // Transition D01 PENDING -> RECEIVING via LogisticsUpdateDialog -> parent auto-promotes to PROCESSING
+        {
+            LogisticsUpdateDialog ldlg(HubType::INBOUND, &db, d1Id,
+                QString::fromStdString(d1Code), QString::fromStdString(in14Code), "2026-11-22", "", "PENDING");
+            auto* cb = ldlg.findChild<QComboBox*>();
+            assert(cb && comboHasData(cb, "PENDING") && comboHasData(cb, "RECEIVING") &&
+                   comboHasData(cb, "COMPLETED") && comboHasData(cb, "CANCELLED"));
+            assert(user_update::updateRecord(&db, "delivery", d1Id, {"status"}, {Value(std::string("RECEIVING"))}).success);
+            assert(user_query::get_order_status_by_code(&db, in14Code, true) == "PROCESSING");
+            ldlg.close();
+        }
+
+        // D01 RECEIVING: cannot revert to PENDING, cannot CANCELLED
+        {
+            LogisticsUpdateDialog ldlg(HubType::INBOUND, &db, d1Id,
+                QString::fromStdString(d1Code), QString::fromStdString(in14Code), "2026-11-22", "", "RECEIVING");
+            auto* cb = ldlg.findChild<QComboBox*>();
+            assert(cb && !comboHasData(cb, "PENDING") && comboHasData(cb, "RECEIVING") &&
+                   comboHasData(cb, "COMPLETED") && !comboHasData(cb, "CANCELLED"));
+            assert(!user_update::updateRecord(&db, "delivery", d1Id, {"status"}, {Value(std::string("PENDING"))}).success);
+            assert(!user_update::updateRecord(&db, "delivery", d1Id, {"status"}, {Value(std::string("CANCELLED"))}).success);
+            ldlg.close();
+        }
+
+        // Parent PROCESSING while child batches open: COMPLETED disabled/absent in UI & rejected in DB
+        {
+            TransactionStatusDialog dlg(HubType::INBOUND, &db, in14Id,
+                QString::fromStdString(in14Code), QString::fromStdString(bsCustCode), "2026-11-20", "PROCESSING");
+            auto* cb = dlg.findChild<QComboBox*>();
+            auto* saveBtn = dlg.findChild<QPushButton*>("saveBtn");
+            assert(cb && !comboHasData(cb, "COMPLETED") && !cb->isEnabled());
+            assert(saveBtn && !saveBtn->isEnabled());
+            assert(!user_update::updateTransactionStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
+            dlg.close();
+        }
+
+        // 14e. Set actual date on D02 while PENDING, then clear it to NULL & verify UI updates to "-"
+        {
+            assert(user_update::updateRecord(&db, "delivery", d2Id, {"delivery_at"}, {Value(std::string("2026-11-23"))}).success);
+            const Record* d2WithDate = delTbl->getRecordById(d2Id);
+            assert(d2WithDate && std::get<std::string>(d2WithDate->get("delivery_at")) == "2026-11-23");
+            assert(user_update::updateRecord(&db, "delivery", d2Id, {"delivery_at"}, {Value{}}).success);
+            const Record* d2Cleared = delTbl->getRecordById(d2Id);
+            assert(d2Cleared && isNull(d2Cleared->get("delivery_at")));
+
+            TransactionHubWidget hub(HubType::INBOUND, &db, "Test Hub", "Desc");
+            hub.setMasterColumns({"Mã đơn", "Đối tác", "Ngày đặt", "Trạng thái", "Ghi chú"},
+                {"inbound_transaction.inbound_code", "customer.customer_code", "inbound_transaction.order_at", "inbound_transaction.status", "inbound_transaction.note"});
+            Vector<Record> inRows;
+            user_query::inbound_transaction_query(&db, inRows, "inbound_code", Value(in14Code));
+            hub.setData(inRows);
+            hub.getMasterTable()->selectRow(0);
+            QApplication::processEvents();
+            hub.updateLogisticsRowInPlace(1, "delivery.delivery_at", Value{});
+            auto* logTbl = findButtonContaining(&hub, "Cập nhật đợt") ? hub.findChildren<QTableWidget*>().value(2, nullptr) : nullptr;
+            if (logTbl && logTbl->rowCount() > 1 && logTbl->item(1, 2)) {
+                assert(logTbl->item(1, 2)->text() == "-");
+            }
+            hub.close();
+        }
+        std::cout << "  [OK] 14e. Clearing actual delivery date updates DB NULL and UI '-'.\n";
+
+        // Close D02 (CANCELLED) and D01 (COMPLETED) -> now parent can be COMPLETED
+        assert(user_update::updateRecord(&db, "delivery", d2Id, {"status"}, {Value(std::string("CANCELLED"))}).success);
+        assert(user_update::updateRecord(&db, "delivery", d1Id, {"status"}, {Value(std::string("COMPLETED"))}).success);
+        {
+            TransactionStatusDialog dlg(HubType::INBOUND, &db, in14Id,
+                QString::fromStdString(in14Code), QString::fromStdString(bsCustCode), "2026-11-20", "PROCESSING");
+            auto* cb = dlg.findChild<QComboBox*>();
+            auto* saveBtn = dlg.findChild<QPushButton*>("saveBtn");
+            assert(cb && comboHasData(cb, "COMPLETED") && cb->isEnabled());
+            assert(saveBtn && saveBtn->isEnabled());
+            dlg.close();
+        }
+        // Note editable while PROCESSING
+        assert(user_update::updateTransactionNote(&db, "inbound_transaction", in14Id, "14a updated while processing").success);
+        // Complete parent
+        assert(user_update::updateTransactionStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
+        // Note locked on COMPLETED
+        assert(!user_update::updateTransactionNote(&db, "inbound_transaction", in14Id, "14a locked fail").success);
+        {
+            TransactionHubWidget hub(HubType::INBOUND, &db, "Test Hub", "Desc");
+            hub.setMasterColumns({"Mã đơn", "Đối tác", "Ngày đặt", "Trạng thái", "Ghi chú"},
+                {"inbound_transaction.inbound_code", "customer.customer_code", "inbound_transaction.order_at", "inbound_transaction.status", "inbound_transaction.note"});
+            Vector<Record> inRows;
+            user_query::inbound_transaction_query(&db, inRows, "inbound_code", Value(in14Code));
+            hub.setData(inRows);
+            hub.getMasterTable()->selectRow(0);
+            QApplication::processEvents();
+            auto* editNoteBtn = findButtonContaining(&hub, "Sửa ghi chú");
+            assert(editNoteBtn && !editNoteBtn->isEnabled());
+            hub.close();
+        }
+        std::cout << "  [OK] 14a. Strict Option A Inbound lifecycle, bottom-up auto-promote & note lock verified.\n";
+
+        // 14b. Outbound parent CANCELLED cascades to all child shipments & UI disables note edit
+        {
+            Vector<Pair<int, int>> outPlan;
+            outPlan.push_back(Pair<int, int>(actPid, 2));
+            Vector<user_create::LogisticsBatchInput> outBatches;
+            user_create::LogisticsBatchInput s1, s2;
+            s1.expectedDate = "2026-11-22"; s1.items.push_back(Pair<int, int>(actPid, 1));
+            s2.expectedDate = "2026-11-23"; s2.items.push_back(Pair<int, int>(actPid, 1));
+            outBatches.push_back(s1); outBatches.push_back(s2);
+
+            OperationResult rOut14 = user_create::createOutboundOrderWithShipments(
+                &db, "SELLING", inCustCode, outPlan, outBatches, "2026-11-20", "14b out");
+            assert(rOut14.success);
+            size_t outPos = rOut14.message.find("OUT-");
+            assert(outPos != std::string::npos);
+            std::string out14Code = rOut14.message.substr(outPos);
+            auto out14View = outTxnTbl->view("outbound_code", Value(out14Code));
+            assert(!out14View.empty());
+            int out14Id = (*out14View.begin()).has("outbound_trainsaction_id")
+                ? std::get<int>((*out14View.begin()).get("outbound_trainsaction_id"))
+                : std::get<int>((*out14View.begin()).get("outbound_transaction_id"));
+
+            assert(user_update::updateTransactionStatus(&db, "outbound_transaction", out14Id, "CANCELLED").success);
+            int shipCount = 0;
+            for (const auto& sr : shipTbl->view("outbound_transaction_id", Value(out14Id))) {
+                assert(std::get<std::string>(sr.get("status")) == "CANCELLED");
+                shipCount++;
+            }
+            assert(shipCount == 2);
+            assert(!user_update::updateTransactionNote(&db, "outbound_transaction", out14Id, "locked after cancel").success);
+
+            TransactionHubWidget hub(HubType::OUTBOUND, &db, "Test Out Hub", "Desc");
+            hub.setMasterColumns({"Mã đơn", "Đối tác", "Ngày đặt", "Trạng thái", "Ghi chú"},
+                {"outbound_transaction.outbound_code", "customer.customer_code", "outbound_transaction.order_at", "outbound_transaction.status", "outbound_transaction.note"});
+            Vector<Record> outRows;
+            user_query::outbound_transaction_query(&db, outRows, "outbound_code", Value(out14Code));
+            hub.setData(outRows);
+            hub.getMasterTable()->selectRow(0);
+            QApplication::processEvents();
+            auto* editNoteBtn = findButtonContaining(&hub, "Sửa ghi chú");
+            assert(editNoteBtn && !editNoteBtn->isEnabled());
+            hub.close();
+        }
+        std::cout << "  [OK] 14b. Outbound parent CANCELLED cascade & locked note verified.\n";
+
+        // 14c. InventoryCheck row note edit does NOT bump PENDING -> PROCESSING, and locks after COMPLETED
+        {
+            // Find an unfrozen active product for a fresh check
+            int chkPid = 0;
+            for (const auto& p : prodTbl->view()) {
+                int cand = std::get<int>(p.get("product_id"));
+                if (user_query::find_active_inventory_check_for_product(&db, cand).empty()) {
+                    chkPid = cand;
+                    break;
+                }
+            }
+            assert(chkPid > 0);
+            OperationResult rChk = user_create::createInventoryCheck(&db, "UNIT", "2026-11-21", {chkPid}, "14c check");
+            assert(rChk.success);
+            int chk14Id = 0;
+            for (const auto& r : chkTbl->view()) {
+                if (r.has("check_id")) chk14Id = std::max(chk14Id, std::get<int>(r.get("check_id")));
+            }
+            assert(chk14Id > 0);
+            assert(std::get<std::string>(chkTbl->getRecordById(chk14Id)->get("status")) == "PENDING");
+
+            Vector<Record> qRecs;
+            user_query::inventory_check_quantity_query(&db, chk14Id, qRecs);
+            assert(!qRecs.empty());
+            int cqId = std::get<int>(qRecs[0].get("check_quantity_id"));
+            int aA = std::get<int>(qRecs[0].get("actual_available_quan"));
+            int aW = std::get<int>(qRecs[0].get("actual_warranty_quan"));
+            int aS = std::get<int>(qRecs[0].get("actual_scrapped_quan"));
+
+            // Note-only edit must keep status PENDING
+            assert(user_update::updateInventoryCheckQuantity(&db, cqId, aA, aW, aS, "Only row note").success);
+            assert(std::get<std::string>(chkTbl->getRecordById(chk14Id)->get("status")) == "PENDING");
+
+            // Complete check -> notes locked in DB & UI
+            assert(user_update::completeInventoryCheck(&db, chk14Id).success);
+            assert(!user_update::updateInventoryCheckQuantity(&db, cqId, aA, aW, aS, "Locked row note").success);
+            assert(!user_update::updateRecord(&db, "inventory_check", chk14Id, {"note"}, {Value(std::string("Locked header note"))}).success);
+
+            InventoryCheckDetailDialog cdlg(&db, chk14Id);
+            cdlg.show();
+            QApplication::processEvents();
+            auto* editReasonBtn = findButtonContaining(&cdlg, "Sửa lý do");
+            auto* editRowBtn = findButtonContaining(&cdlg, "Sửa ghi chú dòng");
+            assert(editReasonBtn && !editReasonBtn->isEnabled());
+            assert(editRowBtn && !editRowBtn->isEnabled());
+            cdlg.close();
+        }
+        std::cout << "  [OK] 14c. InventoryCheck note-only edit stays PENDING & locked after COMPLETED.\n";
+
+        // 14d. AdjustmentMovementDetailDialog editNoteBtn, dynamic statusCombo & CompletionConfirmationDialog
+        {
+            OperationResult rMov14 = user_create::createAdjustmentMovement(
+                &db, "", "OTHER", "2026-11-21", {{actPid, "AVAILABLE", "WARRANTY", 1}}, "14d init");
+            assert(rMov14.success);
+            int mov14Id = rMov14.affectedCount;
+
+            AdjustmentMovementDetailDialog adlg(&db, mov14Id);
+            adlg.show();
+            QApplication::processEvents();
+
+            auto* editNoteBtn = findButtonContaining(&adlg, "Sửa ghi chú");
+            auto* statusCb = findComboWithData(&adlg, "PROCESSING");
+            assert(editNoteBtn && editNoteBtn->isEnabled());
+            assert(statusCb && comboHasData(statusCb, "PENDING") && comboHasData(statusCb, "PROCESSING") &&
+                   comboHasData(statusCb, "COMPLETED") && comboHasData(statusCb, "CANCELLED"));
+
+            assert(user_update::updateAdjustmentMovementNote(&db, mov14Id, "14d note updated").success);
+
+            // PENDING -> PROCESSING via statusCombo rebuilds options (drops PENDING & CANCELLED)
+            int procIdx = statusCb->findData("PROCESSING");
+            statusCb->setCurrentIndex(procIdx);
+            statusCb->activated(procIdx);
+            QApplication::processEvents();
+            assert(!comboHasData(statusCb, "PENDING") && comboHasData(statusCb, "PROCESSING") &&
+                   comboHasData(statusCb, "COMPLETED") && !comboHasData(statusCb, "CANCELLED"));
+            assert(editNoteBtn->isEnabled());
+
+            // PROCESSING -> COMPLETED via statusCombo triggers CompletionConfirmationDialog
+            app.setProperty("autoConfirmCompletionDialog", true);
+            int compIdx = statusCb->findData("COMPLETED");
+            statusCb->setCurrentIndex(compIdx);
+            statusCb->activated(compIdx);
+            QApplication::processEvents();
+            app.setProperty("autoConfirmCompletionDialog", false);
+
+            assert(std::get<std::string>(adjMovTbl->getRecordById(mov14Id)->get("status")) == "COMPLETED");
+            assert(!statusCb->isEnabled());
+            assert(!editNoteBtn->isEnabled());
+            assert(!user_update::updateAdjustmentMovementNote(&db, mov14Id, "14d locked fail").success);
+            adlg.close();
+        }
+        std::cout << "  [OK] 14d. AdjustmentMovementDetailDialog note edit, dynamic statusCombo & lock verified.\n";
     }
     std::cout << "==============================================================================\n\n";
 

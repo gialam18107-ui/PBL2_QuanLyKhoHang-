@@ -1538,6 +1538,33 @@ TransactionStatusDialog::TransactionStatusDialog(
         user_query::get_order_progress_summary(db, txnId, hubType == HubType::INBOUND, totalPlanQty, totalActQty, hasProgress);
     }
 
+    int openBatchCount = 0;
+    if (db) {
+        if (hubType == HubType::INBOUND) {
+            const Table* dTbl = db->getTable("delivery");
+            if (dTbl) {
+                for (const auto& d : dTbl->view("inbound_transaction_id", Value(txnId))) {
+                    std::string dSt = d.has("status") && std::holds_alternative<std::string>(d.get("status"))
+                                    ? std::get<std::string>(d.get("status")) : "";
+                    if (dSt != "COMPLETED" && dSt != "DELIVERED" && dSt != "CANCELLED") {
+                        openBatchCount++;
+                    }
+                }
+            }
+        } else {
+            const Table* sTbl = db->getTable("shipment");
+            if (sTbl) {
+                for (const auto& s : sTbl->view("outbound_transaction_id", Value(txnId))) {
+                    std::string sSt = s.has("status") && std::holds_alternative<std::string>(s.get("status"))
+                                    ? std::get<std::string>(s.get("status")) : "";
+                    if (sSt != "COMPLETED" && sSt != "SHIPPED" && sSt != "CANCELLED") {
+                        openBatchCount++;
+                    }
+                }
+            }
+        }
+    }
+
     if (initialStatus == "PENDING") {
         if (!hasProgress) {
             statuses = {"PENDING", "PROCESSING", "CANCELLED"};
@@ -1545,7 +1572,11 @@ TransactionStatusDialog::TransactionStatusDialog(
             statuses = {"PENDING", "PROCESSING"};
         }
     } else if (initialStatus == "PROCESSING") {
-        statuses = {"PROCESSING", "COMPLETED"};
+        if (openBatchCount > 0) {
+            statuses = {"PROCESSING"};
+        } else {
+            statuses = {"PROCESSING", "COMPLETED"};
+        }
     } else {
         statuses = {initialStatus};
     }
@@ -1579,20 +1610,26 @@ TransactionStatusDialog::TransactionStatusDialog(
                 : "ℹ️ <b>Quy trình chuyển trạng thái:</b> Đơn đã phát sinh ghi nhận linh kiện/vận chuyển thực tế, không thể chuyển sang Đã hủy. Chỉ có thể chọn <b>Đang xử lí</b>.";
         }
     } else if (initialStatus == "PROCESSING") {
-        if (totalPlanQty > 0 && totalActQty >= totalPlanQty) {
-            tipText = QString("✅ <b>Quy trình chuyển trạng thái:</b> Đã xử lý đủ 100% số lượng (%1/%2 cái). Có thể xác nhận <b>Hoàn thành</b>.").arg(totalActQty).arg(totalPlanQty);
+        if (openBatchCount > 0) {
+            tipText = QString("⚠️ <b>Chưa thể hoàn thành đơn hàng:</b> Còn <b>%1</b> đợt vận chuyển chưa kết thúc (Chờ xử lí / Đang xử lí). Theo quy tắc chặt, vui lòng hoàn thành hoặc hủy toàn bộ các đợt con trước khi chốt Hoàn thành đơn hàng.").arg(openBatchCount);
+        } else if (totalPlanQty > 0 && totalActQty >= totalPlanQty) {
+            tipText = QString("✅ <b>Quy trình chuyển trạng thái:</b> Toàn bộ các đợt vận chuyển đã kết thúc và đã xử lý đủ 100% (%1/%2 cái). Có thể xác nhận <b>Hoàn thành</b>.").arg(totalActQty).arg(totalPlanQty);
         } else {
-            tipText = QString("⏳ <b>Quy trình chuyển trạng thái:</b> Đang xử lý (%1/%2 cái). Có thể chọn <b>Hoàn thành</b> để đóng hoàn tất đơn (yêu cầu xác nhận qua hộp thoại cảnh báo và dấu tick).").arg(totalActQty).arg(totalPlanQty);
+            tipText = QString("⏳ <b>Quy trình chuyển trạng thái:</b> Toàn bộ các đợt vận chuyển đã kết thúc (%1/%2 cái). Có thể chọn <b>Hoàn thành</b> để đóng hoàn tất đơn (yêu cầu xác nhận qua hộp thoại cảnh báo và dấu tick).").arg(totalActQty).arg(totalPlanQty);
         }
     }
     if (!tipText.isEmpty()) {
         auto* tipLbl = new QLabel(tipText, this);
-        tipLbl->setStyleSheet("background-color: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #3b82f6; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #1e40af;");
+        QString tipStyle = (initialStatus == "PROCESSING" && openBatchCount > 0)
+            ? "background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #92400e;"
+            : "background-color: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #3b82f6; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #1e40af;";
+        tipLbl->setStyleSheet(tipStyle);
         tipLbl->setWordWrap(true);
         mainLayout->addWidget(tipLbl);
     }
 
     bool isCompleted = (initialStatus == "COMPLETED" || initialStatus == "CANCELLED");
+    bool cannotChangeNow = isCompleted || (initialStatus == "PROCESSING" && openBatchCount > 0);
     if (isCompleted) {
         auto* warnLbl = new QLabel(
             QString("🔒 <b>Đơn hàng đã ở trạng thái [%1].</b><br>Toàn bộ thông tin đơn và trạng thái đã bị khóa vĩnh viễn.")
@@ -1604,6 +1641,8 @@ TransactionStatusDialog::TransactionStatusDialog(
         mainLayout->addWidget(warnLbl);
 
         statusCombo->setEnabled(false);
+    } else if (cannotChangeNow) {
+        statusCombo->setEnabled(false);
     }
 
     auto* btnLayout = new QHBoxLayout();
@@ -1614,7 +1653,7 @@ TransactionStatusDialog::TransactionStatusDialog(
 
     auto* saveBtn = new QPushButton("💾 Lưu trạng thái", this);
     saveBtn->setObjectName("saveBtn");
-    if (isCompleted) {
+    if (cannotChangeNow) {
         saveBtn->setEnabled(false);
     }
     connect(saveBtn, &QPushButton::clicked, [this]() { onSave(); });
@@ -1622,6 +1661,11 @@ TransactionStatusDialog::TransactionStatusDialog(
     btnLayout->addWidget(cancelBtn);
     btnLayout->addWidget(saveBtn);
     mainLayout->addLayout(btnLayout);
+
+    for (auto* btn : findChildren<QPushButton*>()) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+    }
 }
 
 void TransactionStatusDialog::onSave()
@@ -1895,23 +1939,19 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
     grid->addWidget(makeBoldLbl(expectedDate), 3, 1);
 
     statusCombo = new QComboBox(this);
-    std::string statusTbl = (hubType == HubType::INBOUND) ? "delivery_status" : "shipment_status";
-    QStringList statuses;
-    Vector<std::string> stVec;
-    user_query::get_all_statuses_for_table(db, statusTbl, stVec);
-    for (size_t i = 0; i < stVec.size(); ++i) {
-        statuses << QString::fromStdString(stVec[i]);
-    }
-    if (statuses.isEmpty()) {
-        statuses = (hubType == HubType::INBOUND)
-            ? QStringList{"PENDING", "RECEIVING", "COMPLETED", "CANCELLED"}
-            : QStringList{"PENDING", "PICKING", "COMPLETED", "CANCELLED"};
-    }
-
+    QString activeSt = (hubType == HubType::INBOUND) ? "RECEIVING" : "PICKING";
     bool hasActualLogisticsProgress = db ? user_query::has_logistics_batch_progress(db, logId, hubType == HubType::INBOUND) : false;
 
-    if (hasActualLogisticsProgress) {
-        statuses.removeAll("CANCELLED");
+    QStringList statuses;
+    if (currentStatus == "PENDING") {
+        statuses << "PENDING" << activeSt << "COMPLETED";
+        if (!hasActualLogisticsProgress) {
+            statuses << "CANCELLED";
+        }
+    } else if (currentStatus == activeSt) {
+        statuses << activeSt << "COMPLETED";
+    } else {
+        statuses << currentStatus;
     }
 
     statusCombo->setMinimumWidth(160);
@@ -1995,6 +2035,11 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
     btnLayout->addWidget(cancelBtn);
     btnLayout->addWidget(saveBtn);
     mainLayout->addLayout(btnLayout);
+
+    for (auto* btn : findChildren<QPushButton*>()) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+    }
 }
 
 void LogisticsUpdateDialog::onSave()

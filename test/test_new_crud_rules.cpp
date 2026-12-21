@@ -330,11 +330,30 @@ int main() {
     int delId = std::get<int>(delRecs[0].get("delivery_id"));
     std::string delCode = std::get<std::string>(delRecs[0].get("delivery_code"));
 
-    // Transition transaction to COMPLETED even though actual == 0 < plan == 5: MUST SUCCEED
+    // Strict Option A: Transitioning transaction to COMPLETED while PENDING / delivery still PENDING must be REJECTED
+    OperationResult rPremature = user_update::updateTransactionStatus(&db, "inbound_transaction", inTxnId, "COMPLETED");
+    cout << "  - Premature COMPLETED while PENDING/delivery open: " << (rPremature.success ? "FAILED" : "REJECTED (EXPECTED)")
+         << " | Msg: " << rPremature.message << endl;
+    assert(!rPremature.success);
+
+    // Complete child delivery first -> must auto-promote parent transaction from PENDING -> PROCESSING
+    OperationResult rCompDel = user_update::updateRecord(&db, "delivery", delId, {"status"}, {Value(std::string("COMPLETED"))});
+    assert(rCompDel.success);
+    const Record* promoParent = inTxnTbl->getRecordById(inTxnId);
+    assert(promoParent && safeGetString(*promoParent, "status") == "PROCESSING");
+    cout << "  - Child delivery COMPLETED auto-promoted parent to PROCESSING.\n";
+
+    // Now parent is PROCESSING and all child deliveries are terminal -> COMPLETED succeeds (even under-fulfilled)
     OperationResult rConfirmTxn = user_update::updateTransactionStatus(&db, "inbound_transaction", inTxnId, "COMPLETED");
-    cout << "  - Transitioning under-fulfilled inbound transaction to COMPLETED: " << (rConfirmTxn.success ? "SUCCESS" : "FAILED")
+    cout << "  - Transitioning under-fulfilled inbound transaction to COMPLETED (all batches closed): " << (rConfirmTxn.success ? "SUCCESS" : "FAILED")
          << " | Msg: " << rConfirmTxn.message << endl;
     assert(rConfirmTxn.success);
+
+    // Editing note on COMPLETED transaction must be REJECTED
+    OperationResult rNoteLocked = user_update::updateTransactionNote(&db, "inbound_transaction", inTxnId, "Should fail");
+    cout << "  - Updating note on COMPLETED transaction: " << (rNoteLocked.success ? "FAILED" : "REJECTED (EXPECTED)")
+         << " | Msg: " << rNoteLocked.message << endl;
+    assert(!rNoteLocked.success);
 
     // 6.7 Attempting to modify delivery after parent transaction is COMPLETED: MUST BE REJECTED (Logistics Lock)
     OperationResult rModDel = user_update::updateRecord(&db, "delivery", delId, {"status"}, {Value(std::string("COMPLETED"))});

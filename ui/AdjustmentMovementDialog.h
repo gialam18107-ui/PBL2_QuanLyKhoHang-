@@ -272,6 +272,8 @@ private:
     void onDetailSelectionChanged();
     void onCancelMovement();
     void onStatusComboChanged(int index);
+    void onEditNoteClicked();
+    void rebuildStatusComboOptions();
     void onOpenProductUnitPicker(int adjustDetailId);
     void onOpenSimulationToolsDialog();
     void onRemoveStagedUnitBySerial(const QString& sn);
@@ -295,6 +297,7 @@ private:
     QLabel* dateLabel = nullptr;
     QLabel* sourceCodeLabel = nullptr;
     QLabel* noteLabel = nullptr;
+    QPushButton* editNoteBtn = nullptr;
 
     QTableWidget* detailTable = nullptr;
     QLineEdit* detailSearchEdit = nullptr;

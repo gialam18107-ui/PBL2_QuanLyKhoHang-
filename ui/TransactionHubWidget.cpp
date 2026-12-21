@@ -1310,6 +1310,15 @@ void TransactionHubWidget::onTransactionSelected(int row)
         }
     }
 
+    QString orderStatusStr;
+    if (rec.has("inbound_transaction.status") && holds_alternative<string>(rec.get("inbound_transaction.status"))) orderStatusStr = QString::fromStdString(get<string>(rec.get("inbound_transaction.status")));
+    else if (rec.has("outbound_transaction.status") && holds_alternative<string>(rec.get("outbound_transaction.status"))) orderStatusStr = QString::fromStdString(get<string>(rec.get("outbound_transaction.status")));
+    else if (rec.has("status") && holds_alternative<string>(rec.get("status"))) orderStatusStr = QString::fromStdString(get<string>(rec.get("status")));
+    if (editOrderNoteBtn) {
+        bool orderLocked = (orderStatusStr == "COMPLETED" || orderStatusStr == "CANCELLED");
+        editOrderNoteBtn->setEnabled(!orderLocked);
+    }
+
     // Load Bottom-Left: Order details
     loadOrderDetails(orderCode);
 
@@ -1940,6 +1949,14 @@ void TransactionHubWidget::onUpdateOrderStatusClicked()
         updateMasterRowInPlace(row, statusCol, Value(newStatus));
         updateMasterRowInPlace(row, "status", Value(newStatus));
 
+        if (editOrderNoteBtn) {
+            bool orderLocked = (newStatus == "COMPLETED" || newStatus == "CANCELLED");
+            editOrderNoteBtn->setEnabled(!orderLocked);
+        }
+
+        // Refresh child logistics batches so cascaded CANCELLED states appear immediately
+        loadLogisticsBatches(currentOrderCode);
+
         detailBanner->setText(QString("📌 Chi tiết đối chiếu theo đơn: %1 | Đối tác: %2 | Ngày đặt: %3")
             .arg(orderCode, custCode, orderDate));
 
@@ -1950,8 +1967,6 @@ void TransactionHubWidget::onUpdateOrderStatusClicked()
         } else if (onDataChanged) {
             onDataChanged(summary);
         }
-
-        if (onRefresh) onRefresh();
     }
 }
 
@@ -2015,6 +2030,15 @@ void TransactionHubWidget::onEditOrderNoteClicked()
         return;
     }
 
+    std::string liveStatus = db ? user_query::get_order_status_by_code(db, orderCode.toStdString(), hubType == HubType::INBOUND) : "";
+    if (liveStatus == "COMPLETED" || liveStatus == "CANCELLED") {
+        QMessageBox::warning(this, "Đơn hàng đã bị khóa",
+            QString("Đơn hàng [%1] đang ở trạng thái %2. Không thể chỉnh sửa ghi chú.")
+                .arg(orderCode, UiLocalization::localizeStatus(QString::fromStdString(liveStatus))));
+        if (editOrderNoteBtn) editOrderNoteBtn->setEnabled(false);
+        return;
+    }
+
     bool ok = false;
     QString newNote = QInputDialog::getMultiLineText(
         this,
@@ -2046,7 +2070,6 @@ void TransactionHubWidget::onEditOrderNoteClicked()
     }
 
     QMessageBox::information(this, "Thành công", summary);
-    if (onRefresh) onRefresh();
 }
 
 void TransactionHubWidget::onInspectOrderClicked()
@@ -2186,9 +2209,19 @@ void TransactionHubWidget::onUpdateLogisticsClicked()
 
         updateLogisticsRowInPlace(row, statusCol, Value(newStatus));
         updateLogisticsRowInPlace(row, "status", Value(newStatus));
-        if (!newDate.empty()) {
-            updateLogisticsRowInPlace(row, dateCol, Value(newDate));
-            updateLogisticsRowInPlace(row, (hubType == HubType::INBOUND) ? "delivery_at" : "ship_at", Value(newDate));
+        Value dateVal = newDate.empty() ? Value{} : Value(newDate);
+        updateLogisticsRowInPlace(row, dateCol, dateVal);
+        updateLogisticsRowInPlace(row, (hubType == HubType::INBOUND) ? "delivery_at" : "ship_at", dateVal);
+
+        // Sync parent order status bottom-up in case child promoted PENDING -> PROCESSING
+        if (db && !currentOrderCode.empty()) {
+            std::string liveParentSt = user_query::get_order_status_by_code(db, currentOrderCode, hubType == HubType::INBOUND);
+            if (!liveParentSt.empty()) {
+                std::string parentStatusCol = (hubType == HubType::INBOUND) ? "inbound_transaction.status" : "outbound_transaction.status";
+                int mRow = masterTable->currentRow();
+                updateMasterRowInPlace(mRow, parentStatusCol, Value(liveParentSt));
+                updateMasterRowInPlace(mRow, "status", Value(liveParentSt));
+            }
         }
 
         QString summary = QString("Đã cập nhật tiến độ đợt vận chuyển %1").arg(batchCode);
@@ -2387,8 +2420,18 @@ void TransactionHubWidget::onManageUnitsClicked()
     if (dlg.didModifyUnits()) {
         currentOrderCode = parentCode.toStdString();
         currentLogisticsCode = batchCode.toStdString();
+        loadLogisticsBatches(currentOrderCode);
         loadLogisticsDetails(currentLogisticsCode);
         loadOrderDetails(currentOrderCode);
+        if (db && !currentOrderCode.empty()) {
+            std::string liveParentSt = user_query::get_order_status_by_code(db, currentOrderCode, hubType == HubType::INBOUND);
+            if (!liveParentSt.empty()) {
+                std::string parentStatusCol = (hubType == HubType::INBOUND) ? "inbound_transaction.status" : "outbound_transaction.status";
+                int mRow = masterTable->currentRow();
+                updateMasterRowInPlace(mRow, parentStatusCol, Value(liveParentSt));
+                updateMasterRowInPlace(mRow, "status", Value(liveParentSt));
+            }
+        }
         if (onMarkDirty) {
             onMarkDirty(QString("Cập nhật linh kiện đợt %1 thành công").arg(batchCode));
         } else if (onDataChanged) {

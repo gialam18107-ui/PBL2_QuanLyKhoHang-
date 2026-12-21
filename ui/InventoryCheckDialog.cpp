@@ -18,6 +18,7 @@
 #include "ui/TableClipboardHelper.h"
 #include "ui/UiLocalization.h"
 #include "ui/SearchMatchHelper.h"
+#include "ui/OrderDialog.h"
 #include <cstdint>
 #include <map>
 #include <tuple>
@@ -3778,20 +3779,17 @@ void InventoryCheckDetailDialog::onCompleteCheck()
         }
     }
 
-    QString msg = QString("Bạn có chắc chắn muốn chuyển trạng thái đợt kiểm kho [%1] sang HOÀN THÀNH không?\n\n"
-            "⚠️ Lưu ý quan trọng:\n"
-            "- Sau khi hoàn thành, toàn bộ dữ liệu kiểm đếm sẽ bị KHÓA BẤT BIẾN, không thể quét hay sửa đổi thêm.\n").arg(checkCode);
-    if (uncheckCount > 0) {
-        msg += QString("- Phát hiện %1 linh kiện chưa được kiểm đếm. Hệ thống sẽ tự động chuyển các linh kiện này thành VẮNG MẶT / THẤT THOÁT và đưa vào danh sách xuất điều chỉnh.\n").arg(uncheckCount);
-    }
-    msg += "- Khi đó, hệ thống sẽ mở Báo Cáo Đối Soát 3 Tầng để bạn xem và tạo các đơn điều chỉnh chênh lệch kho.";
-
-    auto ans = QMessageBox::warning(
-        this, "Xác nhận hoàn thành kiểm kho",
-        msg,
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No
+    int checkedCount = (checkType == "UNIT") ? std::max(0, static_cast<int>(stagedUnits.size()) - uncheckCount) : 0;
+    int totalCount = (checkType == "UNIT") ? static_cast<int>(stagedUnits.size()) : 0;
+    CompletionConfirmationDialog confirmDlg(
+        checkCode,
+        "đợt kiểm kê kho",
+        this,
+        uncheckCount > 0,
+        checkedCount,
+        totalCount
     );
-    if (ans != QMessageBox::Yes) return;
+    if (confirmDlg.exec() != QDialog::Accepted) return;
 
     if (checkType == "UNIT") {
         // Automatically mark all un-scanned units as OUT

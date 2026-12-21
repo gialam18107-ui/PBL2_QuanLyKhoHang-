@@ -1386,15 +1386,7 @@ void AdjustmentMovementDetailDialog::setupUI()
     auto* stTitle = new QLabel("<b>Trạng thái:</b>", headerCard);
     statusCombo = new QComboBox(headerCard);
     statusCombo->setMinimumWidth(155);
-    statusCombo->addItem(UiLocalization::localizeStatus("PENDING"), "PENDING");
-    statusCombo->addItem(UiLocalization::localizeStatus("PROCESSING"), "PROCESSING");
-    statusCombo->addItem(UiLocalization::localizeStatus("COMPLETED"), "COMPLETED");
-    statusCombo->addItem(UiLocalization::localizeStatus("CANCELLED"), "CANCELLED");
-    int curStIdx = statusCombo->findData(adjustStatus);
-    if (curStIdx >= 0) statusCombo->setCurrentIndex(curStIdx);
-    if (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED") {
-        statusCombo->setEnabled(false);
-    }
+    rebuildStatusComboOptions();
     statusCombo->setStyleSheet(
         "QComboBox { color: #0f172a; background-color: #ffffff; font-weight: bold; padding: 2px 8px; border: 1px solid #cbd5e1; border-radius: 4px; }"
         "QComboBox:disabled { color: #64748b; background-color: #f1f5f9; }"
@@ -1431,10 +1423,21 @@ void AdjustmentMovementDetailDialog::setupUI()
     grid->addWidget(dateLabel, 0, 3);
     grid->addLayout(srcLayout, 0, 4);
 
-    // Line 2: Note takes full width
+    // Line 2: Note takes full width with edit button
+    bool isTerminal = (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED");
     noteLabel = new QLabel(QString("<b>Ghi chú:</b> %1").arg(note.isEmpty() ? "(Không có)" : note), headerCard);
     noteLabel->setWordWrap(true);
-    grid->addWidget(noteLabel, 1, 0, 1, 5);
+    editNoteBtn = new QPushButton("✏️ Sửa ghi chú", headerCard);
+    editNoteBtn->setCursor(Qt::PointingHandCursor);
+    editNoteBtn->setStyleSheet("background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 10px; font-size: 12px; font-weight: 500;");
+    editNoteBtn->setEnabled(!isTerminal);
+    connect(editNoteBtn, &QPushButton::clicked, this, &AdjustmentMovementDetailDialog::onEditNoteClicked);
+
+    auto* noteBox = new QHBoxLayout();
+    noteBox->setContentsMargins(0, 0, 0, 0);
+    noteBox->addWidget(noteLabel, 1);
+    noteBox->addWidget(editNoteBtn, 0, Qt::AlignRight | Qt::AlignVCenter);
+    grid->addLayout(noteBox, 1, 0, 1, 5);
 
     mainLayout->addWidget(headerCard);
 
@@ -2229,6 +2232,70 @@ void AdjustmentMovementDetailDialog::onDirectSerialEntered()
     refreshAllViews(true);
 }
 
+void AdjustmentMovementDetailDialog::rebuildStatusComboOptions()
+{
+    bool isCompleted = (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED");
+    if (editNoteBtn) {
+        editNoteBtn->setEnabled(!isCompleted);
+    }
+    if (!statusCombo) return;
+
+    statusCombo->blockSignals(true);
+    statusCombo->clear();
+
+    if (adjustStatus == "PENDING") {
+        statusCombo->addItem(UiLocalization::localizeStatus("PENDING"), "PENDING");
+        statusCombo->addItem(UiLocalization::localizeStatus("PROCESSING"), "PROCESSING");
+        statusCombo->addItem(UiLocalization::localizeStatus("COMPLETED"), "COMPLETED");
+        if (executedUnits.empty() && stagedUnits.empty()) {
+            statusCombo->addItem(UiLocalization::localizeStatus("CANCELLED"), "CANCELLED");
+        }
+    } else if (adjustStatus == "PROCESSING") {
+        statusCombo->addItem(UiLocalization::localizeStatus("PROCESSING"), "PROCESSING");
+        statusCombo->addItem(UiLocalization::localizeStatus("COMPLETED"), "COMPLETED");
+    } else {
+        statusCombo->addItem(UiLocalization::localizeStatus(adjustStatus), adjustStatus);
+    }
+
+    int curIdx = statusCombo->findData(adjustStatus);
+    if (curIdx >= 0) statusCombo->setCurrentIndex(curIdx);
+    statusCombo->setEnabled(!isCompleted);
+    statusCombo->blockSignals(false);
+}
+
+void AdjustmentMovementDetailDialog::onEditNoteClicked()
+{
+    if (!db || adjustId <= 0) return;
+    if (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED") {
+        QMessageBox::warning(this, "Phiếu đã bị khóa",
+            QString("Phiếu điều chuyển [%1] đã ở trạng thái %2. Không thể chỉnh sửa ghi chú.")
+                .arg(adjustCode, UiLocalization::localizeStatus(adjustStatus)));
+        if (editNoteBtn) editNoteBtn->setEnabled(false);
+        return;
+    }
+
+    bool ok = false;
+    QString newNote = QInputDialog::getMultiLineText(
+        this, "✏️ Sửa ghi chú phiếu điều chuyển",
+        QString("Nhập nội dung ghi chú cho phiếu [%1]:").arg(adjustCode),
+        note, &ok
+    );
+    if (!ok) return;
+
+    OperationResult res = user_update::updateAdjustmentMovementNote(db, adjustId, newNote.trimmed().toStdString());
+    if (!res.success) {
+        QMessageBox::critical(this, "Không thể cập nhật ghi chú", QString::fromStdString(res.message));
+        return;
+    }
+
+    note = newNote.trimmed();
+    if (noteLabel) {
+        noteLabel->setText(QString("<b>Ghi chú:</b> %1").arg(note.isEmpty() ? "(Không có)" : note));
+    }
+    isExecuted = true;
+    QMessageBox::information(this, "Thành công", QString("Đã cập nhật ghi chú phiếu [%1] thành công!").arg(adjustCode));
+}
+
 void AdjustmentMovementDetailDialog::onStatusComboChanged(int index)
 {
     if (!statusCombo) return;
@@ -2236,49 +2303,29 @@ void AdjustmentMovementDetailDialog::onStatusComboChanged(int index)
     if (newSt == adjustStatus) return;
 
     if (newSt == "CANCELLED") {
-        auto ans = QMessageBox::question(
-            this, "Xác nhận hủy phiếu điều chỉnh",
-            "Bạn có chắc chắn muốn hủy phiếu điều chỉnh này không?\n\nSau khi hủy, phiếu điều chỉnh sẽ bị khóa và không thể thao tác thêm.",
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No
-        );
-        if (ans != QMessageBox::Yes) {
-            statusCombo->blockSignals(true);
-            int curIdx = statusCombo->findData(adjustStatus);
-            if (curIdx >= 0) statusCombo->setCurrentIndex(curIdx);
-            statusCombo->blockSignals(false);
-            return;
-        }
-    } else if (newSt == "COMPLETED") {
-        auto ans = QMessageBox::question(
-            this, "Xác nhận hoàn tất phiếu điều chỉnh",
-            "Bạn có chắc chắn muốn hoàn tất phiếu điều chỉnh này không?\n\nSau khi hoàn tất, toàn bộ kế hoạch điều chuyển sẽ được chốt lại.",
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No
-        );
-        if (ans != QMessageBox::Yes) {
-            statusCombo->blockSignals(true);
-            int curIdx = statusCombo->findData(adjustStatus);
-            if (curIdx >= 0) statusCombo->setCurrentIndex(curIdx);
-            statusCombo->blockSignals(false);
-            return;
-        }
+        onCancelMovement();
+        rebuildStatusComboOptions();
+        return;
+    }
+    if (newSt == "COMPLETED") {
+        onFinalizeMovement();
+        rebuildStatusComboOptions();
+        return;
     }
 
     OperationResult res = user_update::updateAdjustmentMovementStatus(db, adjustId, newSt.toStdString());
     if (!res.success) {
         QMessageBox::warning(this, "Lỗi cập nhật trạng thái", QString("Không thể đổi trạng thái phiếu điều chỉnh:\n%1").arg(QString::fromStdString(res.message)));
-        statusCombo->blockSignals(true);
-        int curIdx = statusCombo->findData(adjustStatus);
-        if (curIdx >= 0) statusCombo->setCurrentIndex(curIdx);
-        statusCombo->blockSignals(false);
+        rebuildStatusComboOptions();
         return;
     }
 
     adjustStatus = newSt;
     isExecuted = true;
-    QMessageBox::information(this, "Thành công", QString("Đã chuyển trạng thái phiếu điều chỉnh sang: %1").arg(statusCombo->currentText()));
+    QMessageBox::information(this, "Thành công", QString("Đã chuyển trạng thái phiếu điều chỉnh sang: %1").arg(UiLocalization::localizeStatus(newSt)));
 
     bool isCompleted = (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED");
-    statusCombo->setEnabled(!isCompleted);
+    rebuildStatusComboOptions();
     if (confirmSaveUnitsBtn) confirmSaveUnitsBtn->setEnabled(!isCompleted && !stagedUnits.empty());
     if (finalizeMovementBtn) finalizeMovementBtn->setEnabled(!isCompleted);
     if (scanSerialEdit) scanSerialEdit->setEnabled(!isCompleted);
@@ -2291,7 +2338,7 @@ void AdjustmentMovementDetailDialog::onCancelMovement()
 {
     if (!db || adjustId <= 0) return;
     if (adjustStatus != "PENDING") {
-        QMessageBox::warning(this, "Không thể hủy", "Chỉ có thể hủy phiếu điều chỉnh khi phiếu đang ở trạng thái Chờ xử lý.");
+        QMessageBox::warning(this, "Không thể hủy", "Chỉ có thể hủy phiếu điều chỉnh khi phiếu đang ở trạng thái Chờ xử lí.");
         return;
     }
     if (!executedUnits.empty() || !stagedUnits.empty()) {
@@ -2316,13 +2363,7 @@ void AdjustmentMovementDetailDialog::onCancelMovement()
     QMessageBox::information(this, "Thành công", "Đã hủy phiếu điều chuyển thành công.");
     adjustStatus = "CANCELLED";
     isExecuted = true;
-    if (statusCombo) {
-        statusCombo->blockSignals(true);
-        int idx = statusCombo->findData(adjustStatus);
-        if (idx >= 0) statusCombo->setCurrentIndex(idx);
-        statusCombo->setEnabled(false);
-        statusCombo->blockSignals(false);
-    }
+    rebuildStatusComboOptions();
     if (confirmSaveUnitsBtn) confirmSaveUnitsBtn->setEnabled(false);
     if (finalizeMovementBtn) finalizeMovementBtn->setEnabled(false);
     if (scanSerialEdit) scanSerialEdit->setEnabled(false);
@@ -2603,22 +2644,16 @@ void AdjustmentMovementDetailDialog::onConfirmSaveUnits()
 
     QMessageBox::information(this, "Thành công", QString::fromStdString(res.message));
     loadMovementInfo();
+    loadMovementDetails();
+    loadExecutedUnits();
     bool isCompleted = (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED");
-    if (statusCombo) {
-        statusCombo->blockSignals(true);
-        int idx = statusCombo->findData(adjustStatus);
-        if (idx >= 0) statusCombo->setCurrentIndex(idx);
-        statusCombo->setEnabled(!isCompleted);
-        statusCombo->blockSignals(false);
-    }
+    rebuildStatusComboOptions();
     if (confirmSaveUnitsBtn) confirmSaveUnitsBtn->setEnabled(!isCompleted);
     if (finalizeMovementBtn) finalizeMovementBtn->setEnabled(!isCompleted);
     if (scanSerialEdit) scanSerialEdit->setEnabled(!isCompleted);
     if (addSerialBtn) addSerialBtn->setEnabled(!isCompleted);
     if (openSimulationBtn) openSimulationBtn->setEnabled(!isCompleted);
 
-    loadMovementDetails();
-    loadExecutedUnits();
     refreshAllViews(false);
 }
 
@@ -2627,6 +2662,11 @@ void AdjustmentMovementDetailDialog::onFinalizeMovement()
     if (!db || adjustId <= 0) return;
     if (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED") {
         QMessageBox::warning(this, "Thông báo", "Phiếu điều chuyển đã ở trạng thái kết thúc, không thể thao tác.");
+        return;
+    }
+    if (!stagedUnits.empty()) {
+        QMessageBox::warning(this, "Còn linh kiện chờ lưu",
+            "Bạn đang có linh kiện chờ lưu chưa được ghi nhận vào CSDL.\nVui lòng bấm 'Xác nhận thực hiện chuyển đổi' hoặc gỡ bỏ trước khi hoàn tất phiếu.");
         return;
     }
 
@@ -2660,22 +2700,16 @@ void AdjustmentMovementDetailDialog::onFinalizeMovement()
     isExecuted = true;
     QMessageBox::information(this, "Thành công", "Phiếu điều chỉnh trạng thái đã được hoàn tất thành công. Toàn bộ thao tác đã bị khóa vĩnh viễn.");
     loadMovementInfo();
+    loadMovementDetails();
+    loadExecutedUnits();
     bool isCompleted = (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED");
-    if (statusCombo) {
-        statusCombo->blockSignals(true);
-        int idx = statusCombo->findData(adjustStatus);
-        if (idx >= 0) statusCombo->setCurrentIndex(idx);
-        statusCombo->setEnabled(!isCompleted);
-        statusCombo->blockSignals(false);
-    }
+    rebuildStatusComboOptions();
     if (confirmSaveUnitsBtn) confirmSaveUnitsBtn->setEnabled(!isCompleted);
     if (finalizeMovementBtn) finalizeMovementBtn->setEnabled(!isCompleted);
     if (scanSerialEdit) scanSerialEdit->setEnabled(!isCompleted);
     if (addSerialBtn) addSerialBtn->setEnabled(!isCompleted);
     if (openSimulationBtn) openSimulationBtn->setEnabled(!isCompleted);
 
-    loadMovementDetails();
-    loadExecutedUnits();
     refreshAllViews(false);
 }
 

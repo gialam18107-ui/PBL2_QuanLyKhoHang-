@@ -2845,7 +2845,6 @@ void MainWindow::setupCrudWiring()
                 InventoryCheckCreateDialog dlg(db, this);
                 if (dlg.exec() == QDialog::Accepted) {
                     notifyDataChanged("Đã tạo mới đợt kiểm kho: " + dlg.getCreatedCheckCode());
-                    refreshQuery(11);
                 }
             },
             [this](const Record& rec) {
@@ -2855,7 +2854,6 @@ void MainWindow::setupCrudWiring()
                 dlg.exec();
                 if (dlg.wasModified()) {
                     notifyDataChanged("Đã cập nhật tiến độ kiểm kho");
-                    refreshQuery(11);
                 }
             },
             [this](const Record& rec) {
@@ -2878,7 +2876,6 @@ void MainWindow::setupCrudWiring()
                     OperationResult res = user_update::cancelInventoryCheck(db, chkId);
                     if (res.success) {
                         notifyDataChanged("Đã hủy đợt kiểm kê: " + QString::fromStdString(code));
-                        refreshQuery(11);
                     } else {
                         QMessageBox::critical(this, "Lỗi hủy đợt", QString::fromStdString(res.message));
                     }
@@ -2907,7 +2904,6 @@ void MainWindow::setupCrudWiring()
                 AdjustmentMovementCreateDialog dlg(db, this);
                 if (dlg.exec() == QDialog::Accepted) {
                     notifyDataChanged("Đã tạo mới phiếu điều chuyển: " + dlg.getCreatedAdjustCode());
-                    refreshQuery(14);
                 }
             },
             [this](const Record& rec) {
@@ -2917,7 +2913,6 @@ void MainWindow::setupCrudWiring()
                 dlg.exec();
                 if (dlg.wasExecuted()) {
                     notifyDataChanged("Đã thực hiện điều chuyển trạng thái linh kiện");
-                    refreshQuery(14);
                 }
             },
             nullptr,
@@ -2948,7 +2943,6 @@ void MainWindow::setupCrudWiring()
                 return;
             }
             notifyDataChanged("Đã hủy phiếu điều chuyển ID " + QString::number(adjId));
-            refreshQuery(14);
         });
     }
 

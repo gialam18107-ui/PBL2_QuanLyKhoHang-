@@ -152,6 +152,14 @@ namespace user_update
             bool isAdj = (txnType == "ADJUSTMENT_IN" || txnType == "ADJUSTMENT_OUT" || txnType == "ADJ");
             (void)isAdj;
 
+            // Terminal immutability: lock BOTH status and note once COMPLETED or CANCELLED
+            if (oldTxnSt == "COMPLETED" || oldTxnSt == "completed") {
+                return OperationResult{false, "Đơn giao dịch đã ở trạng thái Hoàn thành (đã khóa vĩnh viễn), không thể chỉnh sửa trạng thái hoặc ghi chú.", 0};
+            }
+            if (oldTxnSt == "CANCELLED") {
+                return OperationResult{false, "Đơn giao dịch đã ở trạng thái Đã hủy (đã khóa vĩnh viễn), không thể chỉnh sửa trạng thái hoặc ghi chú.", 0};
+            }
+
             for (size_t i = 0; i < modifiedColumns.size(); ++i) {
                 const std::string& colName = modifiedColumns[i];
                 if (colName != "status" && colName != "note") {
@@ -160,12 +168,6 @@ namespace user_update
                 if (colName == "status") {
                     std::string newTxnSt = std::holds_alternative<std::string>(modifyingValues[i])
                                          ? std::get<std::string>(modifyingValues[i]) : "";
-                    if ((oldTxnSt == "COMPLETED" || oldTxnSt == "completed") && newTxnSt != oldTxnSt) {
-                        return OperationResult{false, "Đơn giao dịch đã ở trạng thái " + schema_i18n::statusVi(oldTxnSt) + ", không thể chuyển ngược trạng thái.", 0};
-                    }
-                    if (oldTxnSt == "CANCELLED" && newTxnSt != "CANCELLED") {
-                        return OperationResult{false, "Đơn giao dịch đã ở trạng thái Đã hủy, trạng thái bị khóa vĩnh viễn.", 0};
-                    }
 
                     if (newTxnSt == "CANCELLED") {
                         if (oldTxnSt != "PENDING") {
@@ -211,49 +213,44 @@ namespace user_update
                             }
                         }
                     } else if (newTxnSt == "COMPLETED") {
-                        const Table* itmTbl = db->getTable(tableName == "inbound_transaction" ? "inbound_detail" : "outbound_detail");
-                        std::string fkCol = (tableName == "inbound_transaction") ? "inbound_transaction_id" : "outbound_transaction_id";
-                        Vector<Record> itmRecs;
-                        if (itmTbl) {
-                            for (const auto& r : itmTbl->view(fkCol, Value(recordId))) itmRecs.push_back(r);
-                            if (itmRecs.empty()) {
-                                fkCol = (tableName == "inbound_transaction") ? "inbound_id" : "outbound_id";
-                                for (const auto& r : itmTbl->view(fkCol, Value(recordId))) itmRecs.push_back(r);
-                            }
-                        }
-                        int totalReq = 0;
-                        for (const auto& it : itmRecs) {
-                            if (it.has("ordered_quantity") && std::holds_alternative<int>(it.get("ordered_quantity"))) {
-                                totalReq += std::get<int>(it.get("ordered_quantity"));
-                            }
+                        if (oldTxnSt != "PROCESSING") {
+                            return OperationResult{false, "Chỉ được hoàn thành đơn giao dịch khi đơn đang ở trạng thái Đang xử lí (vui lòng xử lí các đợt giao nhận trước).", 0};
                         }
 
-                        int totalAct = 0;
+                        // Strict Option A: All child delivery/shipment batches must be terminal (COMPLETED / CANCELLED)
                         if (tableName == "inbound_transaction") {
                             const Table* dTable = db->getTable("delivery");
-                            const Table* ddTable = db->getTable("delivery_detail");
-                            if (dTable && ddTable) {
+                            if (dTable) {
                                 for (const auto& d : dTable->view("inbound_transaction_id", Value(recordId))) {
-                                    if (d.has("delivery_id") && std::holds_alternative<int>(d.get("delivery_id"))) {
-                                        for (const auto& dd : ddTable->view("delivery_id", Value(std::get<int>(d.get("delivery_id"))))) {
-                                            if (dd.has("actual_quantity") && std::holds_alternative<int>(dd.get("actual_quantity"))) {
-                                                totalAct += std::get<int>(dd.get("actual_quantity"));
-                                            }
-                                        }
+                                    std::string dSt = d.has("status") && std::holds_alternative<std::string>(d.get("status"))
+                                                    ? std::get<std::string>(d.get("status")) : "";
+                                    if (dSt != "COMPLETED" && dSt != "DELIVERED" && dSt != "CANCELLED") {
+                                        std::string dCode = d.has("delivery_code") && std::holds_alternative<std::string>(d.get("delivery_code"))
+                                                          ? std::get<std::string>(d.get("delivery_code")) : "";
+                                        return OperationResult{
+                                            false,
+                                            "Không thể hoàn thành đơn nhập kho: Đợt nhận hàng [" + dCode + "] vẫn đang ở trạng thái " +
+                                                schema_i18n::statusVi(dSt) + ". Vui lòng hoàn thành hoặc hủy toàn bộ các đợt nhận hàng trước.",
+                                            0
+                                        };
                                     }
                                 }
                             }
                         } else {
                             const Table* sTable = db->getTable("shipment");
-                            const Table* sdTable = db->getTable("shipment_detail");
-                            if (sTable && sdTable) {
+                            if (sTable) {
                                 for (const auto& s : sTable->view("outbound_transaction_id", Value(recordId))) {
-                                    if (s.has("shipment_id") && std::holds_alternative<int>(s.get("shipment_id"))) {
-                                        for (const auto& sd : sdTable->view("shipment_id", Value(std::get<int>(s.get("shipment_id"))))) {
-                                            if (sd.has("actual_quantity") && std::holds_alternative<int>(sd.get("actual_quantity"))) {
-                                                totalAct += std::get<int>(sd.get("actual_quantity"));
-                                            }
-                                        }
+                                    std::string sSt = s.has("status") && std::holds_alternative<std::string>(s.get("status"))
+                                                    ? std::get<std::string>(s.get("status")) : "";
+                                    if (sSt != "COMPLETED" && sSt != "SHIPPED" && sSt != "CANCELLED") {
+                                        std::string sCode = s.has("shipment_code") && std::holds_alternative<std::string>(s.get("shipment_code"))
+                                                          ? std::get<std::string>(s.get("shipment_code")) : "";
+                                        return OperationResult{
+                                            false,
+                                            "Không thể hoàn thành đơn xuất kho: Đợt xuất hàng [" + sCode + "] vẫn đang ở trạng thái " +
+                                                schema_i18n::statusVi(sSt) + ". Vui lòng hoàn thành hoặc hủy toàn bộ các đợt xuất hàng trước.",
+                                            0
+                                        };
                                     }
                                 }
                             }
@@ -304,7 +301,13 @@ namespace user_update
                     if (oldDelSt == "CANCELLED" && newDelSt != "CANCELLED") {
                         return OperationResult{false, "Đợt nhận hàng đã ở trạng thái Đã hủy, trạng thái bị khóa vĩnh viễn.", 0};
                     }
+                    if (newDelSt == "PENDING" && oldDelSt != "PENDING") {
+                        return OperationResult{false, "Không thể chuyển ngược trạng thái đợt nhận hàng về Chờ xử lí.", 0};
+                    }
                     if (newDelSt == "CANCELLED") {
+                        if (oldDelSt != "PENDING") {
+                            return OperationResult{false, "Chỉ được phép hủy đợt nhận hàng khi đợt đang ở trạng thái Chờ xử lí.", 0};
+                        }
                         const Table* ddTable = db->getTable("delivery_detail");
                         if (ddTable) {
                             for (const auto& dd : ddTable->view("delivery_id", Value(recordId))) {
@@ -382,7 +385,13 @@ namespace user_update
                     if (oldShipSt == "CANCELLED" && newShipSt != "CANCELLED") {
                         return OperationResult{false, "Đợt xuất hàng đã ở trạng thái Đã hủy, trạng thái bị khóa vĩnh viễn.", 0};
                     }
+                    if (newShipSt == "PENDING" && oldShipSt != "PENDING") {
+                        return OperationResult{false, "Không thể chuyển ngược trạng thái đợt xuất hàng về Chờ xử lí.", 0};
+                    }
                     if (newShipSt == "CANCELLED") {
+                        if (oldShipSt != "PENDING") {
+                            return OperationResult{false, "Chỉ được phép hủy đợt xuất hàng khi đợt đang ở trạng thái Chờ xử lí.", 0};
+                        }
                         const Table* sdTable = db->getTable("shipment_detail");
                         if (sdTable) {
                             for (const auto& sd : sdTable->view("shipment_id", Value(recordId))) {
@@ -461,6 +470,13 @@ namespace user_update
         else if (tableName == "adjustment_movement") {
             std::string oldAdjSt = oldRecord.has("status") && std::holds_alternative<std::string>(oldRecord.get("status"))
                                  ? std::get<std::string>(oldRecord.get("status")) : "";
+            // Terminal immutability: lock BOTH status and note once COMPLETED or CANCELLED
+            if (oldAdjSt == "COMPLETED" || oldAdjSt == "completed") {
+                return OperationResult{false, "Phiếu điều chuyển đã ở trạng thái Hoàn thành (đã khóa vĩnh viễn), không thể chỉnh sửa trạng thái hoặc ghi chú.", 0};
+            }
+            if (oldAdjSt == "CANCELLED") {
+                return OperationResult{false, "Phiếu điều chuyển đã ở trạng thái Đã hủy (đã khóa vĩnh viễn), không thể chỉnh sửa trạng thái hoặc ghi chú.", 0};
+            }
             for (size_t i = 0; i < modifiedColumns.size(); ++i) {
                 const std::string& colName = modifiedColumns[i];
                 if (colName != "status" && colName != "note") {
@@ -469,12 +485,6 @@ namespace user_update
                 if (colName == "status") {
                     std::string newAdjSt = std::holds_alternative<std::string>(modifyingValues[i])
                                          ? std::get<std::string>(modifyingValues[i]) : "";
-                    if (oldAdjSt == "CANCELLED" && newAdjSt != "CANCELLED") {
-                        return OperationResult{false, "Phiếu điều chuyển đã ở trạng thái Đã hủy, trạng thái bị khóa vĩnh viễn.", 0};
-                    }
-                    if ((oldAdjSt == "COMPLETED" || oldAdjSt == "completed") && newAdjSt != oldAdjSt) {
-                        return OperationResult{false, "Phiếu điều chuyển đã ở trạng thái Hoàn thành, không thể chuyển ngược trạng thái.", 0};
-                    }
                     if (newAdjSt == "CANCELLED") {
                         if (oldAdjSt != "PENDING") {
                             return OperationResult{false, "Chỉ được phép hủy phiếu điều chuyển khi phiếu đang ở trạng thái Chờ xử lí.", 0};
@@ -642,6 +652,65 @@ namespace user_update
                 }
             }
         }
+
+        // Bottom-up auto-promotion: when a child delivery/shipment moves to active/completed,
+        // promote parent transaction from PENDING -> PROCESSING automatically.
+        if (res.success && tableName == "delivery") {
+            for (size_t i = 0; i < modifiedColumns.size(); ++i) {
+                if (modifiedColumns[i] == "status") {
+                    std::string newDelSt = std::holds_alternative<std::string>(modifyingValues[i])
+                                         ? std::get<std::string>(modifyingValues[i]) : "";
+                    if (newDelSt == "RECEIVING" || newDelSt == "COMPLETED") {
+                        int inId = -1;
+                        if (oldRecord.has("inbound_transaction_id") && std::holds_alternative<int>(oldRecord.get("inbound_transaction_id"))) {
+                            inId = std::get<int>(oldRecord.get("inbound_transaction_id"));
+                        } else if (oldRecord.has("inbound_id") && std::holds_alternative<int>(oldRecord.get("inbound_id"))) {
+                            inId = std::get<int>(oldRecord.get("inbound_id"));
+                        }
+                        if (inId > 0) {
+                            const Table* inTab = db->getTable("inbound_transaction");
+                            const Record* inRec = inTab ? inTab->getRecordById(inId) : nullptr;
+                            if (inRec && inRec->has("status") && std::holds_alternative<std::string>(inRec->get("status")) &&
+                                std::get<std::string>(inRec->get("status")) == "PENDING") {
+                                Record pUp;
+                                pUp.set("status", std::string("PROCESSING"));
+                                db->update("inbound_transaction", inId, pUp);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        if (res.success && tableName == "shipment") {
+            for (size_t i = 0; i < modifiedColumns.size(); ++i) {
+                if (modifiedColumns[i] == "status") {
+                    std::string newShipSt = std::holds_alternative<std::string>(modifyingValues[i])
+                                          ? std::get<std::string>(modifyingValues[i]) : "";
+                    if (newShipSt == "PICKING" || newShipSt == "COMPLETED") {
+                        int outId = -1;
+                        if (oldRecord.has("outbound_transaction_id") && std::holds_alternative<int>(oldRecord.get("outbound_transaction_id"))) {
+                            outId = std::get<int>(oldRecord.get("outbound_transaction_id"));
+                        } else if (oldRecord.has("outbound_trainsaction_id") && std::holds_alternative<int>(oldRecord.get("outbound_trainsaction_id"))) {
+                            outId = std::get<int>(oldRecord.get("outbound_trainsaction_id"));
+                        } else if (oldRecord.has("outbound_id") && std::holds_alternative<int>(oldRecord.get("outbound_id"))) {
+                            outId = std::get<int>(oldRecord.get("outbound_id"));
+                        }
+                        if (outId > 0) {
+                            const Table* outTab = db->getTable("outbound_transaction");
+                            const Record* outRec = outTab ? outTab->getRecordById(outId) : nullptr;
+                            if (outRec && outRec->has("status") && std::holds_alternative<std::string>(outRec->get("status")) &&
+                                std::get<std::string>(outRec->get("status")) == "PENDING") {
+                                Record pUp;
+                                pUp.set("status", std::string("PROCESSING"));
+                                db->update("outbound_transaction", outId, pUp);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
         return res;
     }
 
@@ -655,6 +724,19 @@ namespace user_update
         cols.push_back("status");
         Vector<Value> vals;
         vals.push_back(Value(newStatus));
+        return updateRecord(db, "adjustment_movement", adjustId, cols, vals);
+    }
+
+    OperationResult updateAdjustmentMovementNote(
+        Database* db,
+        int adjustId,
+        const std::string& newNote
+    ) {
+        if (!db || adjustId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
+        Vector<std::string> cols;
+        cols.push_back("note");
+        Vector<Value> vals;
+        vals.push_back(Value(newNote));
         return updateRecord(db, "adjustment_movement", adjustId, cols, vals);
     }
 
@@ -1617,24 +1699,39 @@ namespace user_update
         const Record* cqRec = cqTbl->getRecordById(checkQuantityId);
         if (!cqRec) return OperationResult{false, "Không tìm thấy bản ghi số lượng kiểm kho với ID " + std::to_string(checkQuantityId) + ".", 0};
 
+        int checkId = cqRec->has("check_id") && std::holds_alternative<int>(cqRec->get("check_id")) ? std::get<int>(cqRec->get("check_id")) : 0;
+        const Table* chkTbl = db->getTable("inventory_check");
+        std::string chkStatus;
+        if (chkTbl && checkId > 0) {
+            const Record* chk = chkTbl->getRecordById(checkId);
+            if (chk && chk->has("status") && std::holds_alternative<std::string>(chk->get("status"))) {
+                chkStatus = std::get<std::string>(chk->get("status"));
+                if (chkStatus == "COMPLETED" || chkStatus == "completed" || chkStatus == "CANCELLED") {
+                    return OperationResult{false, "Đợt kiểm kho đã kết thúc (" + schema_i18n::statusVi(chkStatus) + "), không thể chỉnh sửa số lượng hoặc ghi chú dòng.", 0};
+                }
+            }
+        }
+
+        int oldAvail = cqRec->has("actual_available_quan") && std::holds_alternative<int>(cqRec->get("actual_available_quan")) ? std::get<int>(cqRec->get("actual_available_quan")) : 0;
+        int oldWarr = cqRec->has("actual_warranty_quan") && std::holds_alternative<int>(cqRec->get("actual_warranty_quan")) ? std::get<int>(cqRec->get("actual_warranty_quan")) : 0;
+        int oldScrap = cqRec->has("actual_scrapped_quan") && std::holds_alternative<int>(cqRec->get("actual_scrapped_quan")) ? std::get<int>(cqRec->get("actual_scrapped_quan")) : 0;
+
+        int newAvail = std::max(0, actualAvail);
+        int newWarr = std::max(0, actualWarr);
+        int newScrap = std::max(0, actualScrap);
+        bool quantitiesChanged = (newAvail != oldAvail || newWarr != oldWarr || newScrap != oldScrap);
+
         Record up;
-        up.set("actual_available_quan", std::max(0, actualAvail));
-        up.set("actual_warranty_quan", std::max(0, actualWarr));
-        up.set("actual_scrapped_quan", std::max(0, actualScrap));
+        up.set("actual_available_quan", newAvail);
+        up.set("actual_warranty_quan", newWarr);
+        up.set("actual_scrapped_quan", newScrap);
         up.set("note", note);
 
         OperationResult res = db->update("inventory_check_quantity", checkQuantityId, up);
-        if (res.success) {
-            int checkId = cqRec->has("check_id") && std::holds_alternative<int>(cqRec->get("check_id")) ? std::get<int>(cqRec->get("check_id")) : 0;
-            const Table* chkTbl = db->getTable("inventory_check");
-            if (chkTbl && checkId > 0) {
-                const Record* chk = chkTbl->getRecordById(checkId);
-                if (chk && chk->has("status") && std::holds_alternative<std::string>(chk->get("status")) && std::get<std::string>(chk->get("status")) == "PENDING") {
-                    Record chkUp;
-                    chkUp.set("status", std::string("PROCESSING"));
-                    db->update("inventory_check", checkId, chkUp);
-                }
-            }
+        if (res.success && quantitiesChanged && chkTbl && checkId > 0 && chkStatus == "PENDING") {
+            Record chkUp;
+            chkUp.set("status", std::string("PROCESSING"));
+            db->update("inventory_check", checkId, chkUp);
         }
         return res;
     }

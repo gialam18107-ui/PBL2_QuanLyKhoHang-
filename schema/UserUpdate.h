@@ -294,6 +294,12 @@ namespace user_update
         const std::string& newStatus
     );
 
+    OperationResult updateAdjustmentMovementNote(
+        Database* db,
+        int adjustId,
+        const std::string& newNote
+    );
+
     OperationResult cancelAdjustmentMovement(
         Database* db,
         int adjustId
