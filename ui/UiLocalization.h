@@ -18,8 +18,8 @@ inline QString localizeStatus(const QString& raw)
 {
     QString s = raw.trimmed();
     QString up = s.toUpper();
-    if (up == "PENDING") return "Chờ xử lí";
-    if (up == "PROCESSING" || up == "IN_PROGRESS") return "Đang xử lí";
+    if (up == "PENDING") return "Chờ xử lý";
+    if (up == "PROCESSING" || up == "IN_PROGRESS") return "Đang xử lý";
     if (up == "RECEIVING") return "Đang nhận hàng";
     if (up == "PICKING") return "Đang lấy hàng";
     if (up == "COMPLETED") return "Hoàn thành";
@@ -49,7 +49,7 @@ inline QString localizeOrderType(const QString& raw)
 
     if (up == "INBOUND") return "Nhập kho";
     if (up == "OUTBOUND") return "Xuất kho";
-    if (up == "ADJUSTMENT" || up == "ADJ") return "Điều chuyển";
+    if (up == "ADJUSTMENT" || up == "ADJ") return "Điều chỉnh";
     return s;
 }
 
@@ -156,7 +156,7 @@ inline QString unlocalizeFilterValue(const std::string& colKey, const QString& d
         if (low == "đổi bh khách") return "WARRANTY_REPLACEMENT_TO_CUSTOMER";
         if (low == "nhập kho") return "INBOUND";
         if (low == "xuất kho") return "OUTBOUND";
-        if (low == "điều chuyển") return "ADJUSTMENT";
+        if (low == "điều chuyển" || low == "điều chỉnh") return "ADJUSTMENT";
     }
     if (col == "reason") {
         if (low == "lệch kiểm kê") return "STOCKTAKE_DIFF";

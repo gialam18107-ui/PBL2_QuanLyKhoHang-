@@ -30,12 +30,12 @@ namespace user_delete
     {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         const Table* prodTable = db->getTable("product");
-        if (!prodTable) return OperationResult{false, "Bảng 'product' không tồn tại.", 0};
+        if (!prodTable) return OperationResult{false, "Dữ liệu sản phẩm không khả dụng.", 0};
 
         // 1. Locate product and get category
         const Record* pRec = prodTable->getRecordById(productId);
         if (!pRec) {
-            return OperationResult{false, "Không tìm thấy sản phẩm với ID " + std::to_string(productId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy sản phẩm tương ứng trong danh mục.", 0};
         }
         std::string categoryName = pRec->has("category") && std::holds_alternative<std::string>(pRec->get("category"))
                                  ? std::get<std::string>(pRec->get("category")) : "";
@@ -62,7 +62,7 @@ namespace user_delete
             return OperationResult{false, "Không thể xóa sản phẩm: Đã có lịch sử trong Đợt kiểm kho.", 0};
         }
         if (hasMatchingRecord(db->getTable("adjust_movement_detail"), "product_id", productId)) {
-            return OperationResult{false, "Không thể xóa sản phẩm: Đã có lịch sử trong Phiếu điều chuyển.", 0};
+            return OperationResult{false, "Không thể xóa sản phẩm: Đã có lịch sử trong phiếu điều chỉnh.", 0};
         }
         if (hasMatchingRecord(db->getTable("is_sold_changing"), "product_id", productId)) {
             return OperationResult{false, "Không thể xóa sản phẩm: Đã có lịch sử thay đổi trạng thái kinh doanh.", 0};
@@ -72,7 +72,7 @@ namespace user_delete
 
         // 4. Atomic Multi-table Deletion
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         // Delete from hardware spec table first (child)
@@ -104,7 +104,7 @@ namespace user_delete
         OperationResult prodRes = db->remove("product", productId);
         if (!prodRes) {
             db->rollback();
-            return OperationResult{false, "Không thể xóa sản phẩm khỏi bảng 'product': " + prodRes.message, 0};
+            return OperationResult{false, "Không thể xóa sản phẩm: " + prodRes.message, 0};
         }
 
         db->commit();
@@ -115,11 +115,11 @@ namespace user_delete
     {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         const Table* custTable = db->getTable("customer");
-        if (!custTable) return OperationResult{false, "Bảng customer không tồn tại.", 0};
+        if (!custTable) return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
 
         const Record* cRec = custTable->getRecordById(customerId);
         if (!cRec) {
-            return OperationResult{false, "Không tìm thấy khách hàng với ID " + std::to_string(customerId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy khách hàng tương ứng trong danh mục.", 0};
         }
 
         if (customerId == 0 || (cRec->has("customer_code") && std::holds_alternative<std::string>(cRec->get("customer_code")) && std::get<std::string>(cRec->get("customer_code")) == "BS-0000000")) {
@@ -136,7 +136,7 @@ namespace user_delete
 
         // 2. Safe deletion in transaction
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         // Remove from individual_info or business_info first
@@ -156,7 +156,7 @@ namespace user_delete
         OperationResult resCust = db->remove("customer", customerId);
         if (!resCust) {
             db->rollback();
-            return OperationResult{false, "Lỗi khi xóa khách hàng khỏi bảng customer: " + resCust.message, 0};
+            return OperationResult{false, "Lỗi khi xóa khách hàng: " + resCust.message, 0};
         }
 
         db->commit();
@@ -167,11 +167,11 @@ namespace user_delete
     {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         const Table* brandTable = db->getTable("brand");
-        if (!brandTable) return OperationResult{false, "Bảng brand không tồn tại.", 0};
+        if (!brandTable) return OperationResult{false, "Dữ liệu thương hiệu không khả dụng.", 0};
 
         const Record* bRec = brandTable->getRecordById(brandId);
         if (!bRec) {
-            return OperationResult{false, "Không tìm thấy thương hiệu với ID " + std::to_string(brandId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy thương hiệu tương ứng.", 0};
         }
 
         std::string brandName = bRec->has("brand") && std::holds_alternative<std::string>(bRec->get("brand"))
@@ -202,7 +202,7 @@ namespace user_delete
             tableName == "inventory_check" || tableName == "inventory_check_quantity" ||
             tableName == "inventory_check_unit" || tableName == "adjustment_movement" ||
             tableName == "adjust_movement_detail") {
-            return OperationResult{false, "Bảng '" + tableName + "' là dữ liệu hệ thống / chứng từ giao dịch đã xác nhận, không được phép xóa.", 0};
+            return OperationResult{false, "Dữ liệu hệ thống / chứng từ đã xác nhận không được phép xóa.", 0};
         }
 
         // 2. Handlers for coupled / special tables

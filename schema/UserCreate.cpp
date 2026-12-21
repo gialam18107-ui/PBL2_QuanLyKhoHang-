@@ -157,14 +157,14 @@ namespace user_create
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu không hợp lệ.", 0};
 
-        if (!db->hasTable("product")) return OperationResult{false, "Bảng 'product' không tồn tại.", 0};
+        if (!db->hasTable("product")) return OperationResult{false, "Dữ liệu sản phẩm không khả dụng.", 0};
 
         std::string specTable = getSpecTableName(categoryName);
         if (specTable.empty()) {
             return OperationResult{false, "Danh mục không hợp lệ: '" + categoryName + "'.", 0};
         }
         if (!db->hasTable(specTable)) {
-            return OperationResult{false, "Bảng thông số '" + specTable + "' không tồn tại.", 0};
+            return OperationResult{false, "Dữ liệu thông số kỹ thuật cho danh mục này không khả dụng.", 0};
         }
 
         // Validate product input fields
@@ -188,7 +188,7 @@ namespace user_create
             brandFound = brandTable->contains("brand", Value(brandName));
         }
         if (!brandFound) {
-            return OperationResult{false, "Hãng sản xuất '" + brandName + "' không tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Hãng sản xuất '" + brandName + "' không tồn tại trong hệ thống.", 0};
         }
 
         // Validate Category exists
@@ -201,7 +201,7 @@ namespace user_create
             catFound = catTable->contains("category_name", Value(catUpper));
         }
         if (!catFound) {
-            return OperationResult{false, "Danh mục '" + catUpper + "' không tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Danh mục '" + catUpper + "' không tồn tại trong hệ thống.", 0};
         }
 
         // Validate Product Code
@@ -213,7 +213,7 @@ namespace user_create
             return OperationResult{false, "Định dạng mã sản phẩm không hợp lệ (yêu cầu dạng: BRAND-CAT-XXXX-YYYY).", 0};
         }
         if (!isProductCodeUnique(db, prodCode)) {
-            return OperationResult{false, "Mã sản phẩm '" + prodCode + "' đã tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Mã sản phẩm '" + prodCode + "' đã tồn tại trong hệ thống.", 0};
         }
 
         // Validate Barcode
@@ -225,7 +225,7 @@ namespace user_create
             return OperationResult{false, "Mã vạch phải đúng 13 ký số (chuẩn EAN-13).", 0};
         }
         if (!isBarcodeUnique(db, barcode)) {
-            return OperationResult{false, "Mã vạch '" + barcode + "' đã tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Mã vạch '" + barcode + "' đã tồn tại trong hệ thống.", 0};
         }
 
         // Validate SKU
@@ -234,7 +234,7 @@ namespace user_create
         }
         std::string sku = std::get<std::string>(productRecord.get("sku"));
         if (!isSkuUnique(db, sku)) {
-            return OperationResult{false, "Mã SKU '" + sku + "' đã tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Mã SKU '" + sku + "' đã tồn tại trong hệ thống.", 0};
         }
 
         Record finalProductRecord = productRecord;
@@ -249,12 +249,12 @@ namespace user_create
 
         // Atomic Transaction Execution
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         if (!db->insert("product", finalProductRecord)) {
             db->rollback();
-            return OperationResult{false, "Lỗi khi lưu dữ liệu vào bảng 'product'.", 0};
+            return OperationResult{false, "Lỗi khi lưu thông tin sản phẩm.", 0};
         }
 
         // Lookup newly created product_id via unique product_code (Rule: using unique code lookup)
@@ -277,7 +277,7 @@ namespace user_create
 
         if (!db->insert(specTable, finalSpecRecord)) {
             db->rollback();
-            return OperationResult{false, "Lỗi khi lưu thông số kỹ thuật vào bảng '" + specTable + "'.", 0};
+            return OperationResult{false, "Lỗi khi lưu thông số kỹ thuật sản phẩm.", 0};
         }
 
         db->commit();
@@ -297,7 +297,7 @@ namespace user_create
         const Table* custTable = db->getTable("customer");
         const Table* infoTable = db->getTable("individual_info");
         if (!custTable || !infoTable) {
-            return OperationResult{false, "Bảng khách hàng không tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
         }
 
         int maxSeq = extractMaxSequence(custTable, "customer_code", "IN-", 3);
@@ -307,7 +307,7 @@ namespace user_create
         std::string custCode = oss.str();
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record rCust;
@@ -318,7 +318,7 @@ namespace user_create
         OperationResult resCust = db->insertRecord("customer", rCust);
         if (!resCust) {
             db->rollback();
-            return OperationResult{false, "Lỗi khi lưu bảng customer: " + resCust.message, 0};
+            return OperationResult{false, "Lỗi khi lưu thông tin khách hàng: " + resCust.message, 0};
         }
 
         int custId = 0;
@@ -342,7 +342,7 @@ namespace user_create
         OperationResult resInfo = db->insertRecord("individual_info", rInfo);
         if (!resInfo) {
             db->rollback();
-            return OperationResult{false, "Lỗi khi lưu bảng individual_info: " + resInfo.message, 0};
+            return OperationResult{false, "Lỗi khi lưu thông tin khách hàng cá nhân: " + resInfo.message, 0};
         }
 
         db->commit();
@@ -365,7 +365,7 @@ namespace user_create
         const Table* custTable = db->getTable("customer");
         const Table* infoTable = db->getTable("business_info");
         if (!custTable || !infoTable) {
-            return OperationResult{false, "Bảng khách hàng không tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
         }
 
         // Unique tax code check
@@ -380,7 +380,7 @@ namespace user_create
         std::string custCode = oss.str();
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record rCust;
@@ -391,7 +391,7 @@ namespace user_create
         OperationResult resCust = db->insertRecord("customer", rCust);
         if (!resCust) {
             db->rollback();
-            return OperationResult{false, "Lỗi khi lưu bảng customer: " + resCust.message, 0};
+            return OperationResult{false, "Lỗi khi lưu thông tin khách hàng: " + resCust.message, 0};
         }
 
         int custId = 0;
@@ -421,7 +421,7 @@ namespace user_create
         OperationResult resInfo = db->insertRecord("business_info", rInfo);
         if (!resInfo) {
             db->rollback();
-            return OperationResult{false, "Lỗi khi lưu bảng business_info: " + resInfo.message, 0};
+            return OperationResult{false, "Lỗi khi lưu thông tin khách hàng doanh nghiệp: " + resInfo.message, 0};
         }
 
         db->commit();
@@ -439,13 +439,13 @@ namespace user_create
         }
 
         const Table* brandTable = db->getTable("brand");
-        if (!brandTable) return OperationResult{false, "Bảng 'brand' không tồn tại trong CSDL.", 0};
+        if (!brandTable) return OperationResult{false, "Dữ liệu thương hiệu không khả dụng.", 0};
 
         if (brandTable->contains("brand", Value(brandName))) {
-            return OperationResult{false, "Thương hiệu '" + brandName + "' đã tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Thương hiệu '" + brandName + "' đã tồn tại trong hệ thống.", 0};
         }
         if (brandTable->contains("code", Value(brandCode))) {
-            return OperationResult{false, "Mã thương hiệu '" + brandCode + "' đã tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Mã thương hiệu '" + brandCode + "' đã tồn tại trong hệ thống.", 0};
         }
 
         Record rBrand;
@@ -490,7 +490,7 @@ namespace user_create
                 return OperationResult{false, "Đơn nhập điều chỉnh bắt buộc phải có mã đợt kiểm kho tham chiếu hợp lệ.", 0};
             }
             const Table* chkTbl = db->getTable("inventory_check");
-            if (!chkTbl) return OperationResult{false, "Bảng 'inventory_check' không tồn tại.", 0};
+            if (!chkTbl) return OperationResult{false, "Dữ liệu kiểm kê kho không khả dụng.", 0};
             TableView chkRecs = chkTbl->view("check_code", Value(sourceCode));
             if (chkRecs.empty()) {
                 return OperationResult{false, "Mã đợt kiểm kho '" + sourceCode + "' không tồn tại trong hệ thống.", 0};
@@ -524,7 +524,7 @@ namespace user_create
         }
 
         const Table* custTable = db->getTable("customer");
-        if (!custTable) return OperationResult{false, "Bảng 'customer' không tồn tại.", 0};
+        if (!custTable) return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
 
         int customerId = -1;
         Value customerIdVal = Value{};
@@ -537,21 +537,21 @@ namespace user_create
         }
 
         const Table* prodTable = db->getTable("product");
-        if (!prodTable) return OperationResult{false, "Bảng 'product' không tồn tại.", 0};
+        if (!prodTable) return OperationResult{false, "Dữ liệu sản phẩm không khả dụng.", 0};
 
         for (size_t i = 0; i < items.size(); ++i) {
             int pid = items[i].first;
             int qty = items[i].second;
             if (qty <= 0) {
-                return OperationResult{false, "Số lượng nhập của sản phẩm ID " + std::to_string(pid) + " phải lớn hơn 0.", 0};
+                return OperationResult{false, "Số lượng nhập của sản phẩm [" + getProductCodeStr(db, pid) + "] phải lớn hơn 0.", 0};
             }
             const Record* pRec = prodTable->getRecordById(pid);
             if (!pRec) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không tồn tại trong danh mục.", 0};
+                return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
             if (inboundType != "ADJUSTMENT_IN" && inboundType != "ADJ") {
                 if (pRec->has("is_sold") && std::holds_alternative<bool>(pRec->get("is_sold")) && !std::get<bool>(pRec->get("is_sold"))) {
-                    return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " đã ngừng kinh doanh, không thể nhập kho.", 0};
+                    return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] đã ngừng kinh doanh, không thể nhập kho.", 0};
                 }
             }
         }
@@ -563,7 +563,7 @@ namespace user_create
         else if (inboundType == "WARRANTY_REPLACEMENT" || inboundType == "WRP") typeCode = "WRP";
 
         const Table* inTxnTable = db->getTable("inbound_transaction");
-        if (!inTxnTable) return OperationResult{false, "Bảng 'inbound_transaction' không tồn tại.", 0};
+        if (!inTxnTable) return OperationResult{false, "Dữ liệu đơn nhập kho không khả dụng.", 0};
 
         int maxSeq = extractMaxSequence(inTxnTable, "inbound_code", "IN-" + typeCode + "-", 7);
         int newSeq = maxSeq + 1;
@@ -573,7 +573,7 @@ namespace user_create
         std::string delCode = inCode + "-D01";
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record inTxn;
@@ -663,7 +663,7 @@ namespace user_create
                 return OperationResult{false, "Đơn xuất điều chỉnh bắt buộc phải có mã đợt kiểm kho tham chiếu hợp lệ.", 0};
             }
             const Table* chkTbl = db->getTable("inventory_check");
-            if (!chkTbl) return OperationResult{false, "Bảng 'inventory_check' không tồn tại.", 0};
+            if (!chkTbl) return OperationResult{false, "Dữ liệu kiểm kê kho không khả dụng.", 0};
             TableView chkRecs = chkTbl->view("check_code", Value(sourceCode));
             if (chkRecs.empty()) {
                 return OperationResult{false, "Mã đợt kiểm kho '" + sourceCode + "' không tồn tại trong hệ thống.", 0};
@@ -697,7 +697,7 @@ namespace user_create
         }
 
         const Table* custTable = db->getTable("customer");
-        if (!custTable) return OperationResult{false, "Bảng 'customer' không tồn tại.", 0};
+        if (!custTable) return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
 
         int customerId = -1;
         Value customerIdVal = Value{};
@@ -718,15 +718,15 @@ namespace user_create
             int pid = items[i].first;
             int qty = items[i].second;
             if (qty <= 0) {
-                return OperationResult{false, "Số lượng xuất của sản phẩm ID " + std::to_string(pid) + " phải lớn hơn 0.", 0};
+                return OperationResult{false, "Số lượng xuất của sản phẩm [" + getProductCodeStr(db, pid) + "] phải lớn hơn 0.", 0};
             }
             const Record* pRec = prodTable->getRecordById(pid);
             if (!pRec) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không tồn tại trong danh mục.", 0};
+                return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
             if (outboundType != "ADJUSTMENT_OUT" && outboundType != "ADJ") {
                 if (pRec->has("is_sold") && std::holds_alternative<bool>(pRec->get("is_sold")) && !std::get<bool>(pRec->get("is_sold"))) {
-                    return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " đã ngừng kinh doanh, không thể xuất kho.", 0};
+                    return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] đã ngừng kinh doanh, không thể xuất kho.", 0};
                 }
             }
 
@@ -745,7 +745,7 @@ namespace user_create
 
         const Table* outTxnTable = db->getTable("outbound_transaction");
         const Table* shipTable = db->getTable("shipment");
-        if (!outTxnTable || !shipTable) return OperationResult{false, "Bảng 'outbound_transaction' hoặc 'shipment' không tồn tại.", 0};
+        if (!outTxnTable || !shipTable) return OperationResult{false, "Dữ liệu đơn xuất kho không khả dụng.", 0};
 
         int maxSeq = extractMaxSequence(outTxnTable, "outbound_code", "OUT-" + typeCode + "-", 8);
         int newSeq = maxSeq + 1;
@@ -755,7 +755,7 @@ namespace user_create
         std::string shipCode = outCode + "-S01";
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record outTxn;
@@ -891,10 +891,10 @@ namespace user_create
         (void)items;
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         const Table* inTxnTable = db->getTable("inbound_transaction");
-        if (!inTxnTable) return OperationResult{false, "Bảng đơn nhập kho không tồn tại trong CSDL.", 0};
+        if (!inTxnTable) return OperationResult{false, "Dữ liệu đơn nhập kho không khả dụng.", 0};
         const Record* inTxnRec = inTxnTable->getRecordById(inboundTransactionId);
         if (!inTxnRec) {
-            return OperationResult{false, "Không tìm thấy đơn nhập kho với ID " + std::to_string(inboundTransactionId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy đơn nhập kho tương ứng.", 0};
         }
         return OperationResult{false, "Không được phép tạo thêm đợt giao hàng sau khi đã xác nhận đơn nhập.", 0};
     }
@@ -909,10 +909,10 @@ namespace user_create
         (void)items;
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         const Table* outTxnTable = db->getTable("outbound_transaction");
-        if (!outTxnTable) return OperationResult{false, "Bảng đơn xuất kho không tồn tại trong CSDL.", 0};
+        if (!outTxnTable) return OperationResult{false, "Dữ liệu đơn xuất kho không khả dụng.", 0};
         const Record* outTxnRec = outTxnTable->getRecordById(outboundTransactionId);
         if (!outTxnRec) {
-            return OperationResult{false, "Không tìm thấy đơn xuất kho với ID " + std::to_string(outboundTransactionId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy đơn xuất kho tương ứng.", 0};
         }
         return OperationResult{false, "Không được phép tạo thêm đợt xuất hàng sau khi đã xác nhận đơn xuất.", 0};
     }
@@ -938,7 +938,7 @@ namespace user_create
                 return OperationResult{false, "Đơn nhập điều chỉnh bắt buộc phải có mã đợt kiểm kho tham chiếu hợp lệ.", 0};
             }
             const Table* chkTbl = db->getTable("inventory_check");
-            if (!chkTbl) return OperationResult{false, "Bảng 'inventory_check' không tồn tại.", 0};
+            if (!chkTbl) return OperationResult{false, "Dữ liệu kiểm kê kho không khả dụng.", 0};
             TableView chkRecs = chkTbl->view("check_code", Value(sourceCode));
             if (chkRecs.empty()) {
                 return OperationResult{false, "Mã đợt kiểm kho '" + sourceCode + "' không tồn tại trong hệ thống.", 0};
@@ -966,7 +966,7 @@ namespace user_create
         if (orderDate.empty()) return OperationResult{false, "Ngày đặt hàng không được để trống.", 0};
 
         const Table* custTable = db->getTable("customer");
-        if (!custTable) return OperationResult{false, "Bảng 'customer' không tồn tại.", 0};
+        if (!custTable) return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
         int customerId = -1;
         Value customerIdVal = Value{};
         if (!isAdj) {
@@ -976,18 +976,18 @@ namespace user_create
         }
 
         const Table* prodTable = db->getTable("product");
-        if (!prodTable) return OperationResult{false, "Bảng 'product' không tồn tại.", 0};
+        if (!prodTable) return OperationResult{false, "Dữ liệu sản phẩm không khả dụng.", 0};
 
         HashMap<int, int> orderedMap;
         for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
             int pid = totalOrderedItems[i].first;
             int qty = totalOrderedItems[i].second;
-            if (qty <= 0) return OperationResult{false, "Số lượng đặt của sản phẩm ID " + std::to_string(pid) + " phải lớn hơn 0.", 0};
+            if (qty <= 0) return OperationResult{false, "Số lượng đặt của sản phẩm [" + getProductCodeStr(db, pid) + "] phải lớn hơn 0.", 0};
             const Record* pRec = prodTable->getRecordById(pid);
-            if (!pRec) return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không tồn tại.", 0};
+            if (!pRec) return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             if (inboundType != "ADJUSTMENT_IN" && inboundType != "ADJ") {
                 if (pRec->has("is_sold") && std::holds_alternative<bool>(pRec->get("is_sold")) && !std::get<bool>(pRec->get("is_sold"))) {
-                    return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " đã ngừng kinh doanh.", 0};
+                    return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] đã ngừng kinh doanh.", 0};
                 }
             }
             orderedMap[pid] = qty;
@@ -1004,14 +1004,14 @@ namespace user_create
             for (size_t i = 0; i < batch.items.size(); ++i) {
                 int pid = batch.items[i].first;
                 int qty = batch.items[i].second;
-                if (qty <= 0) return OperationResult{false, "Số lượng đợt giao cho sản phẩm ID " + std::to_string(pid) + " phải > 0.", 0};
+                if (qty <= 0) return OperationResult{false, "Số lượng đợt nhận cho sản phẩm [" + getProductCodeStr(db, pid) + "] phải lớn hơn 0.", 0};
                 if (!orderedMap.contains(pid)) {
-                    return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " trong đợt giao không thuộc đơn đặt hàng.", 0};
+                    return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] trong đợt nhận không thuộc đơn nhập hàng.", 0};
                 }
                 totalAllocated[pid] = (totalAllocated.contains(pid) ? totalAllocated[pid] : 0) + qty;
                 if (totalAllocated[pid] > orderedMap[pid]) {
                     return OperationResult{false, "Tổng số lượng ấn định qua các đợt giao (" + std::to_string(totalAllocated[pid]) +
-                        ") vượt quá số lượng đặt (" + std::to_string(orderedMap[pid]) + ") cho sản phẩm ID " + std::to_string(pid) + ".", 0};
+                        ") vượt quá số lượng đặt (" + std::to_string(orderedMap[pid]) + ") cho sản phẩm [" + getProductCodeStr(db, pid) + "].", 0};
                 }
             }
         }
@@ -1023,7 +1023,7 @@ namespace user_create
             int allocQty = totalAllocated.contains(pid) ? totalAllocated[pid] : 0;
             if (allocQty != ordQty) {
                 return OperationResult{false, "Tổng số lượng của từng đợt nhận hàng (" + std::to_string(allocQty) +
-                    ") phải bằng đúng số lượng của đơn nhập (" + std::to_string(ordQty) + ") cho sản phẩm ID " + std::to_string(pid) + ".", 0};
+                    ") phải bằng đúng số lượng của đơn nhập (" + std::to_string(ordQty) + ") cho sản phẩm [" + getProductCodeStr(db, pid) + "].", 0};
             }
         }
 
@@ -1034,7 +1034,7 @@ namespace user_create
         else if (inboundType == "WARRANTY_REPLACEMENT" || inboundType == "WRP") typeCode = "WRP";
 
         const Table* inTxnTable = db->getTable("inbound_transaction");
-        if (!inTxnTable) return OperationResult{false, "Bảng 'inbound_transaction' không tồn tại.", 0};
+        if (!inTxnTable) return OperationResult{false, "Dữ liệu đơn nhập kho không khả dụng.", 0};
 
         int maxSeq = extractMaxSequence(inTxnTable, "inbound_code", "IN-" + typeCode + "-", 7);
         int newSeq = maxSeq + 1;
@@ -1043,7 +1043,7 @@ namespace user_create
         std::string inCode = inOss.str();
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record inTxn;
@@ -1143,7 +1143,7 @@ namespace user_create
                 return OperationResult{false, "Đơn xuất điều chỉnh bắt buộc phải có mã đợt kiểm kho tham chiếu hợp lệ.", 0};
             }
             const Table* chkTbl = db->getTable("inventory_check");
-            if (!chkTbl) return OperationResult{false, "Bảng 'inventory_check' không tồn tại.", 0};
+            if (!chkTbl) return OperationResult{false, "Dữ liệu kiểm kê kho không khả dụng.", 0};
             TableView chkRecs = chkTbl->view("check_code", Value(sourceCode));
             if (chkRecs.empty()) {
                 return OperationResult{false, "Mã đợt kiểm kho '" + sourceCode + "' không tồn tại trong hệ thống.", 0};
@@ -1171,7 +1171,7 @@ namespace user_create
         if (orderDate.empty()) return OperationResult{false, "Ngày đặt hàng không được để trống.", 0};
 
         const Table* custTable = db->getTable("customer");
-        if (!custTable) return OperationResult{false, "Bảng 'customer' không tồn tại.", 0};
+        if (!custTable) return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
         int customerId = -1;
         Value customerIdVal = Value{};
         if (!isAdj) {
@@ -1181,18 +1181,18 @@ namespace user_create
         }
 
         const Table* prodTable = db->getTable("product");
-        if (!prodTable) return OperationResult{false, "Bảng 'product' không tồn tại.", 0};
+        if (!prodTable) return OperationResult{false, "Dữ liệu sản phẩm không khả dụng.", 0};
 
         HashMap<int, int> orderedMap;
         for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
             int pid = totalOrderedItems[i].first;
             int qty = totalOrderedItems[i].second;
-            if (qty <= 0) return OperationResult{false, "Số lượng xuất của sản phẩm ID " + std::to_string(pid) + " phải lớn hơn 0.", 0};
+            if (qty <= 0) return OperationResult{false, "Số lượng xuất của sản phẩm [" + getProductCodeStr(db, pid) + "] phải lớn hơn 0.", 0};
             const Record* pRec = prodTable->getRecordById(pid);
-            if (!pRec) return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không tồn tại.", 0};
+            if (!pRec) return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             if (outboundType != "ADJUSTMENT_OUT" && outboundType != "ADJ") {
                 if (pRec->has("is_sold") && std::holds_alternative<bool>(pRec->get("is_sold")) && !std::get<bool>(pRec->get("is_sold"))) {
-                    return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " đã ngừng kinh doanh.", 0};
+                    return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] đã ngừng kinh doanh.", 0};
                 }
             }
 
@@ -1211,14 +1211,14 @@ namespace user_create
             for (size_t i = 0; i < batch.items.size(); ++i) {
                 int pid = batch.items[i].first;
                 int qty = batch.items[i].second;
-                if (qty <= 0) return OperationResult{false, "Số lượng đợt xuất cho sản phẩm ID " + std::to_string(pid) + " phải > 0.", 0};
+                if (qty <= 0) return OperationResult{false, "Số lượng đợt xuất cho sản phẩm [" + getProductCodeStr(db, pid) + "] phải lớn hơn 0.", 0};
                 if (!orderedMap.contains(pid)) {
-                    return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " trong đợt xuất không thuộc đơn đặt hàng.", 0};
+                    return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] trong đợt xuất không thuộc đơn xuất hàng.", 0};
                 }
                 totalAllocated[pid] = (totalAllocated.contains(pid) ? totalAllocated[pid] : 0) + qty;
                 if (totalAllocated[pid] > orderedMap[pid]) {
                     return OperationResult{false, "Tổng số lượng ấn định qua các đợt xuất (" + std::to_string(totalAllocated[pid]) +
-                        ") vượt quá số lượng đặt (" + std::to_string(orderedMap[pid]) + ") cho sản phẩm ID " + std::to_string(pid) + ".", 0};
+                        ") vượt quá số lượng đặt (" + std::to_string(orderedMap[pid]) + ") cho sản phẩm [" + getProductCodeStr(db, pid) + "].", 0};
                 }
             }
         }
@@ -1230,7 +1230,7 @@ namespace user_create
             int allocQty = totalAllocated.contains(pid) ? totalAllocated[pid] : 0;
             if (allocQty != ordQty) {
                 return OperationResult{false, "Tổng số lượng của từng đợt xuất hàng (" + std::to_string(allocQty) +
-                    ") phải bằng đúng số lượng của đơn xuất (" + std::to_string(ordQty) + ") cho sản phẩm ID " + std::to_string(pid) + ".", 0};
+                    ") phải bằng đúng số lượng của đơn xuất (" + std::to_string(ordQty) + ") cho sản phẩm [" + getProductCodeStr(db, pid) + "].", 0};
             }
         }
 
@@ -1245,7 +1245,7 @@ namespace user_create
 
         const Table* outTxnTable = db->getTable("outbound_transaction");
         const Table* shipTable = db->getTable("shipment");
-        if (!outTxnTable || !shipTable) return OperationResult{false, "Bảng 'outbound_transaction' hoặc 'shipment' không tồn tại.", 0};
+        if (!outTxnTable || !shipTable) return OperationResult{false, "Dữ liệu đơn xuất kho không khả dụng.", 0};
 
         int maxSeq = extractMaxSequence(outTxnTable, "outbound_code", "OUT-" + typeCode + "-", 8);
         int newSeq = maxSeq + 1;
@@ -1254,7 +1254,7 @@ namespace user_create
         std::string outCode = outOss.str();
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record outTxn;
@@ -1340,12 +1340,12 @@ namespace user_create
         const Table* prodTable = db->getTable("product");
 
         if (!delTable || !delDetTable || !inTxnTable || !inDetTable || !unitTable || !histTable || !prodTable) {
-            return OperationResult{false, "Bảng liên quan đến nhận hàng và linh kiện không tồn tại trong CSDL.", 0};
+            return OperationResult{false, "Dữ liệu nhận hàng và linh kiện không khả dụng.", 0};
         }
 
         const Record* delRec = delTable->getRecordById(deliveryId);
         if (!delRec) {
-            return OperationResult{false, "Không tìm thấy đợt nhận hàng với ID " + std::to_string(deliveryId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy đợt nhận hàng tương ứng.", 0};
         }
 
         std::string delStatus = delRec->has("status") && std::holds_alternative<std::string>(delRec->get("status"))
@@ -1437,8 +1437,8 @@ namespace user_create
         if (!activeCheckCode.empty()) {
             return OperationResult{
                 false,
-                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang nằm trong đợt kiểm kê [" + activeCheckCode +
-                "] chưa hoàn tất/hủy. Tạm khóa nhập kho cho tới khi đợt kiểm kê kết thúc.",
+                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang thuộc đợt kiểm kê [" + activeCheckCode +
+                "] chưa kết thúc. Tạm khóa nhập kho cho tới khi đợt kiểm kê kết thúc.",
                 0
             };
         }
@@ -1477,25 +1477,25 @@ namespace user_create
             int qty = static_cast<int>(entriesByPid[pid].size());
 
             if (!delDetailMap.contains(pid)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không thuộc đợt nhận hàng ID " + std::to_string(deliveryId) + ".", 0};
+                return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] không thuộc đợt nhận hàng này.", 0};
             }
             const auto& dInfo = delDetailMap[pid];
             if (dInfo.actQty + qty > dInfo.planQty) {
-                return OperationResult{false, "Số lượng nhận của sản phẩm ID " + std::to_string(pid) + " (" + std::to_string(dInfo.actQty + qty) +
+                return OperationResult{false, "Số lượng nhận của sản phẩm [" + getProductCodeStr(db, pid) + "] (" + std::to_string(dInfo.actQty + qty) +
                     ") vượt quá số lượng ấn định (" + std::to_string(dInfo.planQty) + ") của đợt nhận hàng này.", 0};
             }
 
             if (!inDetailMap.contains(pid)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không thuộc đơn nhập kho gốc.", 0};
+                return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] không thuộc đơn nhập kho gốc.", 0};
             }
             const auto& iInfo = inDetailMap[pid];
             if (iInfo.actQty + qty > iInfo.planQty) {
-                return OperationResult{false, "Số lượng nhận của sản phẩm ID " + std::to_string(pid) + " vượt quá tổng số lượng đặt hàng (" + std::to_string(iInfo.planQty) + ") của đơn nhập.", 0};
+                return OperationResult{false, "Số lượng nhận của sản phẩm [" + getProductCodeStr(db, pid) + "] vượt quá tổng số lượng đặt hàng (" + std::to_string(iInfo.planQty) + ") của đơn nhập.", 0};
             }
         }
 
         if (manageTransaction && !db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         auto failRollback = [&](const OperationResult& err) -> OperationResult {
@@ -1543,7 +1543,7 @@ namespace user_create
 
                     if (targetUnitId != -1) {
                         if (existingPid != productId) {
-                            return failRollback(OperationResult{false, "Linh kiện serial '" + sn + "' thuộc sản phẩm khác, không khớp sản phẩm ID " + std::to_string(productId) + ".", 0});
+                            return failRollback(OperationResult{false, "Linh kiện serial '" + sn + "' thuộc sản phẩm khác, không khớp [" + getProductCodeStr(db, productId) + "].", 0});
                         }
                         if (currentUnitStatus != "OUT") {
                             return failRollback(OperationResult{false, "Đơn nhập điều chỉnh chỉ được nhận linh kiện có trạng thái cũ là 'Đã xuất' (tái phát hiện) hoặc chưa có trong kho (hàng mới). Linh kiện '" + sn + "' hiện đang có trạng thái '" + schema_i18n::statusVi(currentUnitStatus) + "' trong kho.", 0});
@@ -1649,7 +1649,7 @@ namespace user_create
                     }
 
                     if (targetUnitId == -1) {
-                        return failRollback(OperationResult{false, "Không tìm thấy linh kiện có serial '" + sn + "' của sản phẩm ID " + std::to_string(productId) + ".", 0});
+                        return failRollback(OperationResult{false, "Không tìm thấy linh kiện có serial '" + sn + "' của sản phẩm [" + getProductCodeStr(db, productId) + "].", 0});
                     }
                     if (currentUnitStatus != "OUT") {
                         return failRollback(OperationResult{false, "Linh kiện có mã serial '" + sn + "' hiện đang có trạng thái '" + schema_i18n::statusVi(currentUnitStatus) + "', không phải 'Đã xuất'.", 0});
@@ -1802,7 +1802,7 @@ namespace user_create
         for (size_t i = 0; i < entries.size(); ++i) {
             int pid = entries[i].productId;
             if (pid <= 0 || !prodTable->getRecordById(pid)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không tồn tại trong danh mục.", 0};
+                return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
             if (!allowedPids.contains(pid)) {
                 return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] không thuộc phạm vi đợt kiểm kho " + checkCode + ".", 0};
@@ -1817,7 +1817,7 @@ namespace user_create
         int conflictPid = 0;
         std::string activeChk = user_query::find_active_inventory_check_for_products(db, orderedPids, conflictPid);
         if (!activeChk.empty()) {
-            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang nằm trong đợt kiểm kê [" + activeChk + "] chưa hoàn tất/hủy.", 0};
+            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang thuộc đợt kiểm kê [" + activeChk + "] chưa kết thúc.", 0};
         }
 
         int maxSeq = extractMaxSequence(inTxnTable, "inbound_code", "IN-ADJ-", 7);
@@ -1828,7 +1828,7 @@ namespace user_create
         std::string delCode = inCode + "-D01";
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record inTxn;
@@ -2027,7 +2027,7 @@ namespace user_create
         for (size_t i = 0; i < productIds.size(); ++i) {
             int pid = productIds[i];
             if (!prodTbl->getRecordById(pid)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không tồn tại trong danh mục.", 0};
+                return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
         }
 
@@ -2036,14 +2036,14 @@ namespace user_create
         if (!activeCheckCode.empty()) {
             return OperationResult{
                 false,
-                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang nằm trong đợt kiểm kê [" + activeCheckCode +
-                "] chưa hoàn tất/hủy. Vui lòng hoàn tất hoặc hủy đợt cũ trước khi mở đợt kiểm mới trùng sản phẩm.",
+                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang thuộc đợt kiểm kê [" + activeCheckCode +
+                "] chưa kết thúc. Vui lòng hoàn thành hoặc hủy đợt cũ trước khi mở đợt kiểm mới trùng sản phẩm.",
                 0
             };
         }
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         std::string checkCode = generateUniqueCheckCode(db, checkType);
@@ -2102,7 +2102,7 @@ namespace user_create
         // If UNIT check: pre-populate inventory_check_unit with all physical units currently in warehouse (status != OUT)
         if (checkType == "UNIT" && unitTbl) {
             const Table* cuTbl = db->getTable("inventory_check_unit");
-            if (!cuTbl) { db->rollback(); return OperationResult{false, "Bảng inventory_check_unit không tồn tại.", 0}; }
+            if (!cuTbl) { db->rollback(); return OperationResult{false, "Dữ liệu linh kiện kiểm kê không khả dụng.", 0}; }
 
             for (size_t pi = 0; pi < productIds.size(); ++pi) {
                 int pid = productIds[pi];
@@ -2140,9 +2140,9 @@ namespace user_create
         const std::string& note
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
-        if (reason.empty()) return OperationResult{false, "Lý do điều chuyển không được để trống.", 0};
-        if (adjustedAt.empty()) return OperationResult{false, "Ngày điều chuyển không được để trống.", 0};
-        if (items.empty()) return OperationResult{false, "Phiếu điều chuyển phải có ít nhất một mặt hàng.", 0};
+        if (reason.empty()) return OperationResult{false, "Lý do điều chỉnh không được để trống.", 0};
+        if (adjustedAt.empty()) return OperationResult{false, "Ngày điều chỉnh không được để trống.", 0};
+        if (items.empty()) return OperationResult{false, "Phiếu điều chỉnh phải có ít nhất một mặt hàng.", 0};
 
         // Gộp các bản ghi có cùng (productId, fromStatus, toStatus) để tránh phân mảnh record
         Vector<AdjustMovementItem> effectiveItems;
@@ -2164,14 +2164,14 @@ namespace user_create
 
         if (reason == "STOCKTAKE_DIFF" || reason == "STOCK_DIFF") {
             if (sourceCheckCode.empty()) {
-                return OperationResult{false, "Điều chuyển do lệch kiểm kê bắt buộc phải có mã đợt kiểm kho tham chiếu.", 0};
+                return OperationResult{false, "Điều chỉnh do lệch kiểm kê bắt buộc phải có mã đợt kiểm kê tham chiếu.", 0};
             }
         }
 
         const Table* rTable = db->getTable("reason");
         if (rTable) {
             if (!rTable->contains("reason", Value(reason))) {
-                return OperationResult{false, "Lý do điều chuyển '" + schema_i18n::reasonVi(reason) + "' không tồn tại trong hệ thống.", 0};
+                return OperationResult{false, "Lý do điều chỉnh '" + schema_i18n::reasonVi(reason) + "' không tồn tại trong hệ thống.", 0};
             }
         }
 
@@ -2204,16 +2204,16 @@ namespace user_create
         const Table* detTbl = db->getTable("adjust_movement_detail");
         const Table* prodTbl = db->getTable("product");
         if (!adjTbl || !detTbl || !prodTbl) {
-            return OperationResult{false, "Các bảng dữ liệu điều chuyển không đầy đủ.", 0};
+            return OperationResult{false, "Dữ liệu phiếu điều chỉnh không đầy đủ.", 0};
         }
 
         for (size_t i = 0; i < effectiveItems.size(); ++i) {
             const auto& item = effectiveItems[i];
             if (item.quantity <= 0) {
-                return OperationResult{false, "Số lượng điều chuyển phải lớn hơn 0.", 0};
+                return OperationResult{false, "Số lượng điều chỉnh phải lớn hơn 0.", 0};
             }
             if (!prodTbl->getRecordById(item.productId)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(item.productId) + " không tồn tại trong danh mục.", 0};
+                return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
             if (item.fromStatus == item.toStatus) {
                 return OperationResult{false, "Trạng thái nguồn và trạng thái đích không được trùng nhau.", 0};
@@ -2225,12 +2225,12 @@ namespace user_create
                 return OperationResult{false, "Trạng thái đích '" + schema_i18n::statusVi(item.toStatus) + "' không hợp lệ (không được là 'Đã xuất').", 0};
             }
             if (reason == "DAMAGED" && item.toStatus != "SCRAPPED") {
-                return OperationResult{false, "Khi lý do điều chuyển là Hư hỏng, trạng thái đích chỉ được phép là 'Lỗi/hỏng'.", 0};
+                return OperationResult{false, "Khi lý do điều chỉnh là Hư hỏng, trạng thái đích chỉ được phép là 'Lỗi/hỏng'.", 0};
             }
         }
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         std::string adjCode = generateUniqueAdjustCode(db, reason);
@@ -2248,7 +2248,7 @@ namespace user_create
         if (!rAdj) { db->rollback(); return rAdj; }
 
         auto adjView = adjTbl->view("adjust_code", Value(adjCode));
-        if (adjView.empty()) { db->rollback(); return OperationResult{false, "Không thể tìm lại phiếu điều chuyển vừa tạo.", 0}; }
+        if (adjView.empty()) { db->rollback(); return OperationResult{false, "Không thể tìm lại phiếu điều chỉnh vừa tạo.", 0}; }
         int adjId = std::get<int>((*adjView.begin()).get("adjust_id"));
 
         int totalAffected = 1;
@@ -2269,7 +2269,7 @@ namespace user_create
         }
 
         db->commit();
-        return OperationResult{true, "Tạo phiếu điều chuyển trạng thái thành công! Mã: " + adjCode, adjId};
+        return OperationResult{true, "Tạo phiếu điều chỉnh trạng thái thành công! Mã: " + adjCode, adjId};
     }
 
     OperationResult createAdjustmentsFromCheck(
@@ -2280,10 +2280,10 @@ namespace user_create
         if (!db || checkId <= 0) return OperationResult{false, "Tham số kiểm kho không hợp lệ.", 0};
         const Table* chkTbl = db->getTable("inventory_check");
         const Table* cqTbl = db->getTable("inventory_check_quantity");
-        if (!chkTbl || !cqTbl) return OperationResult{false, "Bảng kiểm kho không tồn tại.", 0};
+        if (!chkTbl || !cqTbl) return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
 
         const Record* chkRec = chkTbl->getRecordById(checkId);
-        if (!chkRec) return OperationResult{false, "Không tìm thấy đợt kiểm kho với ID " + std::to_string(checkId) + ".", 0};
+        if (!chkRec) return OperationResult{false, "Không tìm thấy đợt kiểm kê tương ứng.", 0};
 
         std::string curStatus = (chkRec->has("status") && std::holds_alternative<std::string>(chkRec->get("status")))
                               ? std::get<std::string>(chkRec->get("status")) : "";
@@ -2403,13 +2403,13 @@ namespace user_create
         if (!movements.empty()) {
             OperationResult rMov = createAdjustmentMovement(
                 db, checkCode, "STOCKTAKE_DIFF", actionDate, movements,
-                "Điều chuyển trạng thái linh kiện từ đợt kiểm kho " + checkCode
+                "Điều chỉnh trạng thái linh kiện từ đợt kiểm kê " + checkCode
             );
             if (rMov.success) {
                 createdCount++;
-                resultMsg += "- Đã tạo phiếu điều chuyển trạng thái.\\n";
+                resultMsg += "- Đã tạo phiếu điều chỉnh trạng thái.\\n";
             } else {
-                resultMsg += "- Lỗi tạo phiếu điều chuyển: " + rMov.message + "\\n";
+                resultMsg += "- Lỗi tạo phiếu điều chỉnh: " + rMov.message + "\\n";
             }
         }
 

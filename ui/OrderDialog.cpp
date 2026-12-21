@@ -176,7 +176,7 @@ OrderDialog::OrderDialog(HubType type, Database* database, QWidget* parent)
       multiBatchStatusLabel(nullptr)
 {
     setWindowTitle(hubType == HubType::INBOUND
-        ? "Tạo Đơn Nhập Kho & Đợt Giao Nhận"
+        ? "Tạo Đơn Nhập Kho & Đợt Nhận Hàng"
         : "Tạo Đơn Xuất Kho & Đợt Xuất Hàng");
     setWindowFlags(windowFlags() | Qt::WindowMaximizeButtonHint | Qt::WindowMinimizeButtonHint);
     setWindowState(Qt::WindowMaximized);
@@ -207,7 +207,7 @@ void OrderDialog::setupUI()
     // 1. Header Title & Description
     auto* titleLbl = new QLabel(
         hubType == HubType::INBOUND
-            ? "📥 Tạo Đơn Nhập Kho Kèm Đợt Giao Nhận"
+            ? "📥 Tạo Đơn Nhập Kho Kèm Đợt Nhận Hàng"
             : "📤 Tạo Đơn Xuất Kho Kèm Đợt Xuất Hàng",
         this
     );
@@ -215,8 +215,8 @@ void OrderDialog::setupUI()
 
     auto* descLbl = new QLabel(
         hubType == HubType::INBOUND
-            ? "Quy trình 3 bước: Thông tin đơn ➔ Chọn mặt hàng ➔ Lập đợt giao nhận."
-            : "Quy trình 3 bước: Thông tin đơn ➔ Chọn mặt hàng (kiểm tra tồn khả dụng) ➔ Lập đợt xuất hàng.",
+            ? "Quy trình 3 bước: Thông tin đơn ➔ Chọn mặt hàng ➔ Lập đợt nhận hàng."
+            : "Quy trình 3 bước: Thông tin đơn ➔ Chọn mặt hàng (xem tồn khả dụng) ➔ Lập đợt xuất hàng.",
         this
     );
     descLbl->setStyleSheet("font-size: 12px; color: #64748b;");
@@ -322,7 +322,7 @@ QWidget* OrderDialog::createStep1Widget()
     pageLayout->setContentsMargins(0, 4, 0, 0);
     pageLayout->setSpacing(12);
 
-    auto* headerGroup = new QGroupBox("1. Thông tin chung của đơn giao dịch", page);
+    auto* headerGroup = new QGroupBox("1. Thông tin chung của đơn hàng", page);
     auto* grid = new QGridLayout(headerGroup);
     grid->setContentsMargins(16, 18, 16, 16);
     grid->setHorizontalSpacing(14);
@@ -444,8 +444,8 @@ QWidget* OrderDialog::createStep1Widget()
     // Helpful rule banner
     auto* noteBox = new QLabel(
         hubType == HubType::INBOUND
-            ? "ℹ️ <b>Lưu ý nhập kho:</b> Đơn nhập kho sẽ được tạo ở trạng thái <code>Chờ xử lí</code>. Đợt giao nhận đầu tiên sẽ được thiết lập tự động hoặc chia nhiều đợt ở Bước 3."
-            : "ℹ️ <b>Lưu ý xuất kho:</b> Đơn xuất kho sẽ được tạo ở trạng thái <code>Chờ xử lí</code>. Hệ thống sẽ tự động kiểm tra tồn kho khả dụng của từng sản phẩm ở Bước 2.",
+            ? "ℹ️ <b>Lưu ý nhập kho:</b> Đơn nhập kho sẽ được tạo ở trạng thái <code>Chờ xử lý</code>. Đợt nhận hàng đầu tiên sẽ được thiết lập tự động hoặc chia nhiều đợt ở Bước 3."
+            : "ℹ️ <b>Lưu ý xuất kho:</b> Đơn xuất kho sẽ được tạo ở trạng thái <code>Chờ xử lý</code>. Hệ thống sẽ hiển thị tồn kho khả dụng và cảnh báo nếu số lượng đặt vượt tồn ở Bước 2.",
         page
     );
     noteBox->setStyleSheet(
@@ -606,12 +606,19 @@ QWidget* OrderDialog::createStep3Widget()
     pageLayout->setContentsMargins(0, 2, 0, 0);
     pageLayout->setSpacing(8);
 
-    auto* sectionHdr = new QLabel("<b>3. Kế hoạch đợt vận chuyển liên kết</b>", page);
+    auto* sectionHdr = new QLabel(
+        hubType == HubType::INBOUND
+            ? "<b>3. Kế hoạch đợt nhận hàng</b>"
+            : "<b>3. Kế hoạch đợt xuất hàng</b>",
+        page
+    );
     sectionHdr->setStyleSheet("color: #2563eb; font-size: 13px;");
     pageLayout->addWidget(sectionHdr);
 
     auto* explainLbl = new QLabel(
-        "Mỗi đơn giao dịch bắt buộc phải có ít nhất một đợt vận chuyển (delivery/shipment). Tổng số lượng vận chuyển phải khớp số lượng đặt.",
+        hubType == HubType::INBOUND
+            ? "Mỗi đơn hàng bắt buộc phải có ít nhất một đợt nhận hàng. Tổng số lượng các đợt phải khớp số lượng đặt."
+            : "Mỗi đơn hàng bắt buộc phải có ít nhất một đợt xuất hàng. Tổng số lượng các đợt phải khớp số lượng đặt.",
         page
     );
     explainLbl->setStyleSheet("color: #64748b; font-size: 12px;");
@@ -621,11 +628,21 @@ QWidget* OrderDialog::createStep3Widget()
     auto* radioLayout = new QHBoxLayout();
     radioLayout->setSpacing(24);
 
-    singleBatchRadio = new QRadioButton("⚡ Giao nhận trọn gói 1 đợt duy nhất (Mặc định)", page);
+    singleBatchRadio = new QRadioButton(
+        hubType == HubType::INBOUND
+            ? "⚡ Nhận trọn gói 1 đợt duy nhất (Mặc định)"
+            : "⚡ Xuất trọn gói 1 đợt duy nhất (Mặc định)",
+        page
+    );
     singleBatchRadio->setChecked(true);
     singleBatchRadio->setCursor(Qt::PointingHandCursor);
 
-    multiBatchRadio = new QRadioButton("📋 Lập kế hoạch chia làm nhiều đợt giao nhận", page);
+    multiBatchRadio = new QRadioButton(
+        hubType == HubType::INBOUND
+            ? "📋 Lập kế hoạch chia làm nhiều đợt nhận hàng"
+            : "📋 Lập kế hoạch chia làm nhiều đợt xuất hàng",
+        page
+    );
     multiBatchRadio->setCursor(Qt::PointingHandCursor);
 
     radioLayout->addWidget(singleBatchRadio);
@@ -674,10 +691,11 @@ QWidget* OrderDialog::createStep3Widget()
         int totalUnits = 0;
         for (const auto& item : lineItems) totalUnits += item.orderedQty;
         singleBatchSummaryLabel->setText(
-            QString("📦 Toàn bộ %1 mặt hàng (tổng cộng %2 đơn vị sản phẩm) sẽ được tự động tạo trong Đợt giao nhận đầu tiên (%3) dự kiến vào ngày %4.")
+            QString("📦 Toàn bộ %1 mặt hàng (tổng cộng %2 đơn vị sản phẩm) sẽ được tự động tạo trong %3 đầu tiên (%4) dự kiến vào ngày %5.")
                 .arg(lineItems.size())
                 .arg(totalUnits)
-                .arg(hubType == HubType::INBOUND ? "Delivery D01" : "Shipment S01")
+                .arg(hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng")
+                .arg(hubType == HubType::INBOUND ? "D01" : "S01")
                 .arg(d.toString("yyyy-MM-dd"))
         );
     });
@@ -708,10 +726,11 @@ void OrderDialog::goToStep(int stepIndex)
             totalUnits += item.orderedQty;
         }
         singleBatchSummaryLabel->setText(
-            QString("📦 Toàn bộ %1 mặt hàng (tổng cộng %2 đơn vị sản phẩm) sẽ được tự động tạo trong Đợt giao nhận đầu tiên (%3) dự kiến vào ngày %4.")
+            QString("📦 Toàn bộ %1 mặt hàng (tổng cộng %2 đơn vị sản phẩm) sẽ được tự động tạo trong %3 đầu tiên (%4) dự kiến vào ngày %5.")
                 .arg(lineItems.size())
                 .arg(totalUnits)
-                .arg(hubType == HubType::INBOUND ? "Delivery D01" : "Shipment S01")
+                .arg(hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng")
+                .arg(hubType == HubType::INBOUND ? "D01" : "S01")
                 .arg(expectedDateEdit->date().toString("yyyy-MM-dd"))
         );
 
@@ -739,7 +758,7 @@ bool OrderDialog::validateCurrentStep()
             }
             if (srcCode.isEmpty()) {
                 QMessageBox::warning(this, "Thiếu đợt kiểm kho gốc",
-                    "Đơn điều chỉnh kiểm kê (ADJUSTMENT) bắt buộc phải gắn với mã đợt kiểm kho (source_code tham chiếu đến check_code).");
+                    "Đơn điều chỉnh kiểm kê bắt buộc phải gắn với mã đợt kiểm kê gốc.");
                 if (sourceCodeCombo) sourceCodeCombo->setFocus();
                 return false;
             }
@@ -756,7 +775,7 @@ bool OrderDialog::validateCurrentStep()
 
             if (custCode.isEmpty()) {
                 QMessageBox::warning(this, "Thiếu thông tin đối tác/khách hàng",
-                    "Vui lòng chọn hoặc tạo mới khách hàng / đối tác cho đơn giao dịch.");
+                    "Vui lòng chọn hoặc tạo mới khách hàng / đối tác cho đơn hàng.");
                 customerCombo->setFocus();
                 return false;
             }
@@ -765,7 +784,7 @@ bool OrderDialog::validateCurrentStep()
     } else if (current == 1) {
         if (lineItems.empty()) {
             QMessageBox::warning(this, "Đơn hàng trống",
-                "Vui lòng thêm ít nhất một mặt hàng vào danh sách đơn giao dịch trước khi tiếp tục.");
+                "Vui lòng thêm ít nhất một mặt hàng vào danh sách đơn hàng trước khi tiếp tục.");
             if (productPicker && productPicker->getSearchInput()) {
                 productPicker->getSearchInput()->setFocus();
             }
@@ -904,7 +923,7 @@ void OrderDialog::renderMultiBatchTable()
     multiBatchTable->setColumnCount(cols);
 
     QStringList headers;
-    headers << "Đợt giao nhận" << "Ngày dự kiến (*)";
+    headers << (hubType == HubType::INBOUND ? "Đợt nhận hàng" : "Đợt xuất hàng") << "Ngày dự kiến (*)";
     for (const auto& li : lineItems) {
         headers << QString("[%1] (Đặt %2)").arg(li.productCode).arg(li.orderedQty);
     }
@@ -1319,7 +1338,7 @@ void OrderDialog::onSaveOrder()
         }
 
         if (custCode.isEmpty()) {
-            QMessageBox::critical(this, "Thiếu thông tin đối tác/khách hàng", "Vui lòng chọn hoặc tạo mới khách hàng / đối tác cho đơn giao dịch.");
+            QMessageBox::critical(this, "Thiếu thông tin đối tác/khách hàng", "Vui lòng chọn hoặc tạo mới khách hàng / đối tác cho đơn hàng.");
             goToStep(0);
             customerCombo->setFocus();
             return;
@@ -1327,7 +1346,7 @@ void OrderDialog::onSaveOrder()
     }
 
     if (lineItems.empty()) {
-        QMessageBox::critical(this, "Đơn hàng trống", "Vui lòng thêm ít nhất một mặt hàng vào danh sách đơn giao dịch.");
+        QMessageBox::critical(this, "Đơn hàng trống", "Vui lòng thêm ít nhất một mặt hàng vào danh sách đơn hàng.");
         goToStep(1);
         if (productPicker && productPicker->getSearchInput()) {
             productPicker->getSearchInput()->setFocus();
@@ -1374,7 +1393,10 @@ void OrderDialog::onSaveOrder()
     // Check if user selected multi-batch scheduling (Rule 4.3)
     if (multiBatchRadio && multiBatchRadio->isChecked()) {
         if (scheduleBatches.empty()) {
-            QMessageBox::warning(this, "Chưa thiết lập đợt giao nhận", "Vui lòng thêm ít nhất một đợt giao nhận trong lịch trình phân bổ.");
+            QMessageBox::warning(this,
+                hubType == HubType::INBOUND ? "Chưa thiết lập đợt nhận hàng" : "Chưa thiết lập đợt xuất hàng",
+                hubType == HubType::INBOUND ? "Vui lòng thêm ít nhất một đợt nhận hàng trong lịch trình phân bổ."
+                                            : "Vui lòng thêm ít nhất một đợt xuất hàng trong lịch trình phân bổ.");
             return;
         }
 
@@ -1396,7 +1418,8 @@ void OrderDialog::onSaveOrder()
                 }
             }
             if (bi.items.empty()) {
-                QMessageBox::warning(this, "Đợt giao nhận rỗng",
+                QMessageBox::warning(this,
+                    hubType == HubType::INBOUND ? "Đợt nhận hàng rỗng" : "Đợt xuất hàng rỗng",
                     QString("Đợt %1 chưa được phân bổ số lượng cho bất kỳ mặt hàng nào.").arg(b + 1));
                 return;
             }
@@ -1411,7 +1434,8 @@ void OrderDialog::onSaveOrder()
             }
             if (totAlloc != lineItems[i].orderedQty) {
                 QMessageBox::critical(this, "Số lượng phân bổ không khớp",
-                    QString("Tổng số lượng của từng đợt giao/xuất (%1) phải bằng đúng số lượng của đơn transaction (%2) cho sản phẩm [%3].")
+                    QString("Tổng số lượng của các đợt %1 (%2) phải bằng đúng số lượng đặt của đơn hàng (%3) cho sản phẩm [%4].")
+                        .arg(hubType == HubType::INBOUND ? "nhận hàng" : "xuất hàng")
                         .arg(totAlloc).arg(lineItems[i].orderedQty).arg(lineItems[i].productCode));
                 return;
             }
@@ -1435,7 +1459,7 @@ void OrderDialog::onSaveOrder()
     }
 
     if (!res.success) {
-        QMessageBox::critical(this, "Không thể tạo đơn giao dịch", QString::fromStdString(res.message));
+        QMessageBox::critical(this, "Không thể tạo đơn hàng", QString::fromStdString(res.message));
         return;
     }
 
@@ -1477,7 +1501,7 @@ TransactionStatusDialog::TransactionStatusDialog(
     : QDialog(parent), hubType(type), db(database), txnId(transactionId),
       orderCodeStr(orderCode), initialStatus(currentStatus.trimmed()), statusCombo(nullptr)
 {
-    setWindowTitle("Cập Nhật Trạng Thái Đơn Giao Dịch");
+    setWindowTitle("Cập Nhật Trạng Thái Đơn Hàng");
     setMinimumWidth(500);
     setStyleSheet(commonDialogStyleSheet());
 
@@ -1503,7 +1527,7 @@ TransactionStatusDialog::TransactionStatusDialog(
         return lbl;
     };
 
-    grid->addWidget(new QLabel("Mã đơn giao dịch:", infoGroup), 0, 0);
+    grid->addWidget(new QLabel("Mã đơn hàng:", infoGroup), 0, 0);
     grid->addWidget(makeReadOnlyVal(orderCode), 0, 1);
 
     grid->addWidget(new QLabel("Mã đối tác / KH:", infoGroup), 1, 0);
@@ -1599,23 +1623,25 @@ TransactionStatusDialog::TransactionStatusDialog(
     mainLayout->addWidget(infoGroup);
 
     QString tipText;
+    QString batchWord = (hubType == HubType::INBOUND) ? "đợt nhận hàng" : "đợt xuất hàng";
+    QString actionVerb = (hubType == HubType::INBOUND) ? "nhận hàng" : "xuất hàng";
     if (initialStatus == "PENDING") {
         if (!hasProgress) {
             tipText = isAdj
-                ? "ℹ️ <b>Lưu ý đơn điều chỉnh:</b> Đơn đang ở trạng thái Chờ xử lí và chưa phát sinh giao nhận nên được phép chuyển sang <b>Đã hủy</b> hoặc bắt đầu <b>Đang xử lí</b>."
-                : "ℹ️ <b>Quy trình chuyển trạng thái:</b> Đơn đang ở trạng thái Chờ xử lí và chưa phát sinh giao nhận/vận chuyển thực tế. Có thể chọn <b>Đang xử lí</b> để bắt đầu xử lý hoặc chọn <b>Đã hủy</b> để hủy bỏ đơn hàng.";
+                ? "ℹ️ <b>Lưu ý đơn điều chỉnh:</b> Đơn đang ở trạng thái Chờ xử lý và chưa phát sinh nhận/xuất thực tế nên có thể chuyển sang <b>Đang xử lý</b> hoặc <b>Đã hủy</b>."
+                : QString("ℹ️ <b>Quy trình chuyển trạng thái:</b> Đơn đang ở trạng thái Chờ xử lý và chưa phát sinh %1 thực tế. Có thể chọn <b>Đang xử lý</b> để bắt đầu hoặc <b>Đã hủy</b> để hủy bỏ đơn hàng.").arg(actionVerb);
         } else {
             tipText = isAdj
                 ? "ℹ️ <b>Lưu ý đơn điều chỉnh:</b> Đơn đã phát sinh ghi nhận linh kiện, không thể chuyển sang Đã hủy."
-                : "ℹ️ <b>Quy trình chuyển trạng thái:</b> Đơn đã phát sinh ghi nhận linh kiện/vận chuyển thực tế, không thể chuyển sang Đã hủy. Chỉ có thể chọn <b>Đang xử lí</b>.";
+                : QString("ℹ️ <b>Quy trình chuyển trạng thái:</b> Đơn đã phát sinh %1 thực tế, không thể chuyển sang Đã hủy. Chỉ có thể chọn <b>Đang xử lý</b>.").arg(actionVerb);
         }
     } else if (initialStatus == "PROCESSING") {
         if (openBatchCount > 0) {
-            tipText = QString("⚠️ <b>Chưa thể hoàn thành đơn hàng:</b> Còn <b>%1</b> đợt vận chuyển chưa kết thúc (Chờ xử lí / Đang xử lí). Theo quy tắc chặt, vui lòng hoàn thành hoặc hủy toàn bộ các đợt con trước khi chốt Hoàn thành đơn hàng.").arg(openBatchCount);
+            tipText = QString("⚠️ <b>Chưa thể hoàn thành đơn hàng:</b> Hiện còn <b>%1</b> %2 chưa kết thúc. Vui lòng hoàn thành hoặc hủy toàn bộ các đợt này trước khi hoàn thành đơn hàng.").arg(openBatchCount).arg(batchWord);
         } else if (totalPlanQty > 0 && totalActQty >= totalPlanQty) {
-            tipText = QString("✅ <b>Quy trình chuyển trạng thái:</b> Toàn bộ các đợt vận chuyển đã kết thúc và đã xử lý đủ 100% (%1/%2 cái). Có thể xác nhận <b>Hoàn thành</b>.").arg(totalActQty).arg(totalPlanQty);
+            tipText = QString("✅ <b>Quy trình chuyển trạng thái:</b> Toàn bộ các %1 đã kết thúc và đã xử lý đủ 100% (%2/%3 cái). Có thể xác nhận <b>Hoàn thành</b>.").arg(batchWord).arg(totalActQty).arg(totalPlanQty);
         } else {
-            tipText = QString("⏳ <b>Quy trình chuyển trạng thái:</b> Toàn bộ các đợt vận chuyển đã kết thúc (%1/%2 cái). Có thể chọn <b>Hoàn thành</b> để đóng hoàn tất đơn (yêu cầu xác nhận qua hộp thoại cảnh báo và dấu tick).").arg(totalActQty).arg(totalPlanQty);
+            tipText = QString("⏳ <b>Quy trình chuyển trạng thái:</b> Toàn bộ các %1 đã kết thúc (%2/%3 cái). Có thể chọn <b>Hoàn thành</b> để đóng đơn (yêu cầu xác nhận lại do chưa đủ số lượng kế hoạch).").arg(batchWord).arg(totalActQty).arg(totalPlanQty);
         }
     }
     if (!tipText.isEmpty()) {
@@ -1711,7 +1737,7 @@ void TransactionStatusDialog::onSave()
         return;
     }
 
-    QMessageBox::information(this, "Thành công", "Đã cập nhật trạng thái đơn giao dịch thành công.");
+    QMessageBox::information(this, "Thành công", "Đã cập nhật trạng thái đơn hàng thành công.");
     accept();
 }
 
@@ -1733,8 +1759,16 @@ CompletionConfirmationDialog::CompletionConfirmationDialog(
     int plannedQuantity)
     : QDialog(parent)
 {
+    QString descLower = itemDescription.toLower();
+    bool isParentInbound = descLower.contains("đơn nhập");
+    bool isParentOutbound = descLower.contains("đơn xuất");
+    bool isDeliveryBatch = descLower.contains("đợt nhận") || descLower.contains("đợt giao nhận");
+    bool isShipmentBatch = descLower.contains("đợt xuất");
+    bool isInventoryCheck = descLower.contains("kiểm kê") || descLower.contains("kiểm kho");
+    bool isAdjustment = descLower.contains("điều chỉnh") || descLower.contains("điều chuyển");
+
     setWindowTitle(isUnderFulfilled ? "⚠️ Cảnh Báo Chưa Đủ Số Lượng: " + itemCode : "Xác Nhận Hoàn Thành: " + itemCode);
-    setMinimumWidth(isUnderFulfilled ? 830 : 540);
+    setMinimumWidth(isUnderFulfilled ? 780 : 540);
     setStyleSheet(commonDialogStyleSheet());
 
     auto* layout = new QVBoxLayout(this);
@@ -1742,30 +1776,69 @@ CompletionConfirmationDialog::CompletionConfirmationDialog(
     layout->setSpacing(14);
 
     if (isUnderFulfilled) {
-        auto* warnIconLabel = new QLabel("⚠️ CẢNH BÁO: CHƯA ĐẠT 100% SỐ LƯỢNG KẾ HOẠCH", this);
+        auto* warnIconLabel = new QLabel(
+            isInventoryCheck
+                ? "⚠️ CẢNH BÁO: CHƯA KIỂM ĐẾM ĐỦ 100% SỐ LƯỢNG"
+                : "⚠️ CẢNH BÁO: CHƯA ĐẠT 100% SỐ LƯỢNG KẾ HOẠCH",
+            this
+        );
         warnIconLabel->setStyleSheet("font-size: 15px; font-weight: bold; color: #dc2626;");
         layout->addWidget(warnIconLabel);
 
         int missingQuantity = std::max(0, plannedQuantity - actualQuantity);
+        QString notesHtml;
+        QString checkText;
+        if (isParentInbound) {
+            notesHtml = "• Sau khi hoàn thành, đơn nhập kho sẽ được đóng lại vĩnh viễn.<br>"
+                        "• Toàn bộ các đợt nhận hàng thuộc đơn sẽ <b>BỊ KHÓA VĨNH VIỄN</b>: không thể nhận thêm hoặc chỉnh sửa trạng thái linh kiện nữa.";
+            checkText = "Tôi xác nhận và đồng ý hoàn thành đơn nhập kho này dù chưa đủ số lượng kế hoạch (đóng đơn và khóa các đợt nhận hàng).";
+        } else if (isParentOutbound) {
+            notesHtml = "• Sau khi hoàn thành, đơn xuất kho sẽ được đóng lại vĩnh viễn.<br>"
+                        "• Toàn bộ các đợt xuất hàng thuộc đơn sẽ <b>BỊ KHÓA VĨNH VIỄN</b>: không thể xuất thêm hoặc chỉnh sửa thông tin nữa.";
+            checkText = "Tôi xác nhận và đồng ý hoàn thành đơn xuất kho này dù chưa đủ số lượng kế hoạch (đóng đơn và khóa các đợt xuất hàng).";
+        } else if (isInventoryCheck) {
+            notesHtml = "• Các linh kiện chưa kiểm đếm sẽ giữ nguyên trạng thái hiện có trên hệ thống.<br>"
+                        "• Sau khi hoàn thành, đợt kiểm kê này sẽ bị <b>KHÓA VĨNH VIỄN</b> (không thể quét thêm hay sửa ghi chú) và mở khóa tồn kho cho các sản phẩm thuộc đợt.";
+            checkText = "Tôi xác nhận và đồng ý hoàn thành đợt kiểm kê này dù chưa kiểm đếm đủ toàn bộ số lượng.";
+        } else if (isAdjustment) {
+            notesHtml = "• Sau khi hoàn thành, phiếu điều chỉnh trạng thái sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
+                        "• Bạn sẽ không thể chuyển đổi thêm linh kiện hoặc sửa ghi chú của phiếu này nữa.";
+            checkText = "Tôi xác nhận và đồng ý hoàn thành phiếu điều chỉnh này dù chưa đủ số lượng kế hoạch.";
+        } else if (isDeliveryBatch) {
+            notesHtml = "• Sau khi hoàn thành, đợt nhận hàng này sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
+                        "• Bạn sẽ không thể nhận thêm hoặc chỉnh sửa trạng thái linh kiện trong đợt này nữa.";
+            checkText = "Tôi xác nhận và đồng ý hoàn thành đợt nhận hàng này dù chưa đủ số lượng kế hoạch.";
+        } else if (isShipmentBatch) {
+            notesHtml = "• Sau khi hoàn thành, đợt xuất hàng này sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
+                        "• Bạn sẽ không thể xuất thêm linh kiện hoặc thay đổi thông tin của đợt xuất này nữa.";
+            checkText = "Tôi xác nhận và đồng ý hoàn thành đợt xuất hàng này dù chưa đủ số lượng kế hoạch.";
+        } else {
+            notesHtml = "• Sau khi hoàn thành, mục này sẽ bị <b>KHÓA VĨNH VIỄN</b> và không thể chỉnh sửa thêm.";
+            checkText = "Tôi xác nhận và đồng ý hoàn thành dù chưa đủ số lượng kế hoạch.";
+        }
+
+        QString doneLabel = isInventoryCheck ? "Số lượng đã kiểm đếm:" : "Số lượng đã thực tế xử lý:";
+        QString planLabel = isInventoryCheck ? "Tổng số lượng cần kiểm:" : "Số lượng kế hoạch đặt ra:";
+        QString missLabel = isInventoryCheck ? "Số lượng chưa kiểm:" : "Số lượng còn thiếu:";
+
         auto* msgLabel = new QLabel(
-            QString("Bạn đang yêu cầu chuyển %1 <b>[%2]</b> sang trạng thái <b>HOÀN THÀNH</b> khi chưa xử lý đủ 100% số lượng:<br><br>"
-                    "• <b>Số lượng đã thực tế xử lý:</b> <span style='color:#16a34a; font-weight:bold;'>%3</span> cái<br>"
-                    "• <b>Số lượng kế hoạch đặt ra:</b> <span style='color:#2563eb; font-weight:bold;'>%4</span> cái<br>"
-                    "• <b>Số lượng còn thiếu:</b> <span style='color:#dc2626; font-weight:bold;'>%5</span> cái<br><br>"
-                    "<b>Lưu ý quan trọng:</b><br>"
-                    "• Sau khi xác nhận hoàn thành, đơn hàng sẽ được đóng lại vĩnh viễn.<br>"
-                    "• Toàn bộ các đợt giao nhận / xuất kho liên quan sẽ <b>BỊ KHÓA VĨNH VIỄN</b>: không thể nhận/xuất thêm hoặc chỉnh sửa trạng thái linh kiện nữa.")
+            QString("Bạn đang yêu cầu chuyển %1 <b>[%2]</b> sang trạng thái <b>HOÀN THÀNH</b> khi chưa đạt 100% số lượng:<br><br>"
+                    "• <b>%3</b> <span style='color:#16a34a; font-weight:bold;'>%4</span> cái<br>"
+                    "• <b>%5</b> <span style='color:#2563eb; font-weight:bold;'>%6</span> cái<br>"
+                    "• <b>%7</b> <span style='color:#dc2626; font-weight:bold;'>%8</span> cái<br><br>"
+                    "<b>Lưu ý quan trọng:</b><br>%9")
                 .arg(itemDescription, itemCode)
-                .arg(actualQuantity)
-                .arg(plannedQuantity)
-                .arg(missingQuantity),
+                .arg(doneLabel).arg(actualQuantity)
+                .arg(planLabel).arg(plannedQuantity)
+                .arg(missLabel).arg(missingQuantity)
+                .arg(notesHtml),
             this
         );
         msgLabel->setWordWrap(true);
         msgLabel->setStyleSheet("font-size: 13px; color: #1e293b; line-height: 1.4;");
         layout->addWidget(msgLabel);
 
-        confirmCheck = new QCheckBox("Tôi xác nhận và đồng ý hoàn tất đơn hàng này dù chưa đủ số lượng kế hoạch (đóng đơn && khóa vĩnh viễn các đợt vận chuyển).", this);
+        confirmCheck = new QCheckBox(checkText, this);
         confirmCheck->setStyleSheet("font-weight: 600; font-size: 13px; color: #b91c1c; padding: 6px 0;");
         layout->addWidget(confirmCheck);
     } else {
@@ -1773,19 +1846,48 @@ CompletionConfirmationDialog::CompletionConfirmationDialog(
         warnIconLabel->setStyleSheet("font-size: 15px; font-weight: bold; color: #b45309;");
         layout->addWidget(warnIconLabel);
 
+        QString notesHtml;
+        QString checkText;
+        if (isParentInbound) {
+            notesHtml = "• Sau khi hoàn thành, đơn nhập kho và toàn bộ các đợt nhận hàng thuộc đơn sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
+                        "• Bạn sẽ <b>KHÔNG THỂ</b> nhận thêm hoặc thay đổi trạng thái bất kỳ linh kiện nào nữa.";
+            checkText = "Tôi xác nhận đơn nhập kho đã hoàn tất đầy đủ và đồng ý hoàn thành.";
+        } else if (isParentOutbound) {
+            notesHtml = "• Sau khi hoàn thành, đơn xuất kho và toàn bộ các đợt xuất hàng thuộc đơn sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
+                        "• Bạn sẽ <b>KHÔNG THỂ</b> xuất thêm hoặc thay đổi thông tin các đợt xuất thuộc đơn nữa.";
+            checkText = "Tôi xác nhận đơn xuất kho đã hoàn tất đầy đủ và đồng ý hoàn thành.";
+        } else if (isDeliveryBatch) {
+            notesHtml = "• Sau khi hoàn thành, đợt nhận hàng này sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
+                        "• Bạn sẽ <b>KHÔNG THỂ</b> nhận thêm linh kiện hoặc thay đổi trạng thái linh kiện trong đợt này nữa.";
+            checkText = "Tôi xác nhận đợt nhận hàng đã được kiểm đếm đầy đủ và đồng ý hoàn thành.";
+        } else if (isShipmentBatch) {
+            notesHtml = "• Sau khi hoàn thành, đợt xuất hàng này sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
+                        "• Bạn sẽ <b>KHÔNG THỂ</b> xuất thêm linh kiện hoặc thay đổi thông tin của đợt xuất này nữa.";
+            checkText = "Tôi xác nhận đợt xuất hàng đã được kiểm đếm đầy đủ và đồng ý hoàn thành.";
+        } else if (isInventoryCheck) {
+            notesHtml = "• Sau khi hoàn thành, đợt kiểm kê này sẽ bị <b>KHÓA VĨNH VIỄN</b> (không thể quét thêm hay sửa ghi chú).<br>"
+                        "• Khóa tạm thời đối với các sản phẩm thuộc đợt kiểm kê sẽ được gỡ bỏ.";
+            checkText = "Tôi xác nhận đợt kiểm kê đã hoàn tất và đồng ý chốt kết quả.";
+        } else if (isAdjustment) {
+            notesHtml = "• Sau khi hoàn thành, phiếu điều chỉnh trạng thái này sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
+                        "• Bạn sẽ <b>KHÔNG THỂ</b> chuyển đổi thêm linh kiện hoặc sửa ghi chú của phiếu nữa.";
+            checkText = "Tôi xác nhận phiếu điều chỉnh đã hoàn tất và đồng ý hoàn thành.";
+        } else {
+            notesHtml = "• Sau khi hoàn thành, mục này sẽ bị <b>KHÓA VĨNH VIỄN</b> và không thể chỉnh sửa thêm.";
+            checkText = "Tôi xác nhận thông tin đã đầy đủ và đồng ý hoàn thành.";
+        }
+
         auto* msgLabel = new QLabel(
             QString("Bạn có chắc chắn muốn chuyển %1 <b>[%2]</b> sang trạng thái <b>HOÀN THÀNH</b>?<br><br>"
-                    "<b>Lưu ý quan trọng:</b><br>"
-                    "• Sau khi hoàn thành, toàn bộ các đợt vận chuyển liên quan sẽ bị <b>KHÓA VĨNH VIỄN</b>.<br>"
-                    "• Bạn sẽ <b>KHÔNG THỂ</b> nhận thêm, xuất thêm hoặc thay đổi trạng thái bất kỳ linh kiện nào nữa.")
-                .arg(itemDescription, itemCode),
+                    "<b>Lưu ý quan trọng:</b><br>%3")
+                .arg(itemDescription, itemCode, notesHtml),
             this
         );
         msgLabel->setWordWrap(true);
         msgLabel->setStyleSheet("font-size: 13px; color: #1e293b; line-height: 1.4;");
         layout->addWidget(msgLabel);
 
-        confirmCheck = new QCheckBox("Tôi xác nhận đợt hàng đã được kiểm đếm đầy đủ và đồng ý hoàn tất.", this);
+        confirmCheck = new QCheckBox(checkText, this);
         confirmCheck->setStyleSheet("font-weight: 600; font-size: 13px; color: #0f172a; padding: 6px 0;");
         layout->addWidget(confirmCheck);
     }
@@ -1829,24 +1931,49 @@ CancellationConfirmationDialog::CancellationConfirmationDialog(
     layout->setContentsMargins(20, 20, 20, 20);
     layout->setSpacing(14);
 
-    auto* warnIconLabel = new QLabel("⚠️ CẢNH BÁO: HỦY ĐƠN HÀNG VĨNH VIỄN", this);
+    QString descLower = itemDescription.toLower();
+    bool isParentOrder = descLower.contains("đơn nhập") || descLower.contains("đơn xuất");
+    bool isInbound = descLower.contains("nhập") || descLower.contains("đợt nhận") || descLower.contains("đợt giao nhận");
+    QString batchWord = isInbound ? "đợt nhận hàng" : "đợt xuất hàng";
+
+    QString bannerText;
+    QString bodyNotes;
+    QString checkText;
+    if (isParentOrder) {
+        bannerText = "⚠️ CẢNH BÁO: HỦY ĐƠN HÀNG VĨNH VIỄN";
+        bodyNotes = QString(
+            "• Đơn hàng sau khi hủy sẽ bị <b>KHÓA VĨNH VIỄN</b>, không thể mở lại hay chuyển ngược trạng thái.<br>"
+            "• Toàn bộ các %1 chưa kết thúc thuộc đơn này cũng sẽ tự động chuyển sang trạng thái <b>ĐÃ HỦY</b>.<br>"
+            "• Thao tác này chỉ được phép thực hiện khi đơn chưa có phát sinh %2 thực tế nào."
+        ).arg(batchWord, isInbound ? "nhận hàng" : "xuất hàng");
+        checkText = QString("Tôi hiểu rõ và xác nhận muốn hủy vĩnh viễn đơn hàng này cùng các %1 liên quan.").arg(batchWord);
+    } else {
+        bannerText = isInbound
+            ? "⚠️ CẢNH BÁO: HỦY ĐỢT NHẬN HÀNG VĨNH VIỄN"
+            : "⚠️ CẢNH BÁO: HỦY ĐỢT XUẤT HÀNG VĨNH VIỄN";
+        bodyNotes =
+            "• Đợt này sau khi hủy sẽ bị <b>KHÓA VĨNH VIỄN</b>, không thể mở lại hay chuyển ngược trạng thái.<br>"
+            "• Thao tác này chỉ được phép thực hiện khi đợt đang ở trạng thái Chờ xử lý và chưa ghi nhận linh kiện nào.";
+        checkText = isInbound
+            ? "Tôi hiểu rõ và xác nhận muốn hủy vĩnh viễn đợt nhận hàng này."
+            : "Tôi hiểu rõ và xác nhận muốn hủy vĩnh viễn đợt xuất hàng này.";
+    }
+
+    auto* warnIconLabel = new QLabel(bannerText, this);
     warnIconLabel->setStyleSheet("font-size: 15px; font-weight: bold; color: #dc2626;");
     layout->addWidget(warnIconLabel);
 
     auto* msgLabel = new QLabel(
         QString("Bạn đang yêu cầu chuyển %1 <b>[%2]</b> sang trạng thái <b>ĐÃ HỦY</b>.<br><br>"
-                "<b>Lưu ý quan trọng:</b><br>"
-                "• Đơn hàng sau khi hủy sẽ bị <b>KHÓA VĨNH VIỄN</b>, không thể mở lại hay chuyển ngược trạng thái.<br>"
-                "• Toàn bộ các đợt giao nhận / xuất hàng chưa hoàn tất thuộc đơn này cũng sẽ tự động chuyển sang trạng thái <b>ĐÃ HỦY</b>.<br>"
-                "• Thao tác này chỉ được phép thực hiện khi đơn chưa có bất kỳ đợt giao nhận hoặc xuất hàng thực tế nào.")
-            .arg(itemDescription, itemCode),
+                "<b>Lưu ý quan trọng:</b><br>%3")
+            .arg(itemDescription, itemCode, bodyNotes),
         this
     );
     msgLabel->setWordWrap(true);
     msgLabel->setStyleSheet("font-size: 13px; color: #1e293b; line-height: 1.4;");
     layout->addWidget(msgLabel);
 
-    confirmCheck = new QCheckBox("Tôi hiểu rõ và xác nhận muốn hủy vĩnh viễn đơn hàng này cùng các đợt vận chuyển liên quan.", this);
+    confirmCheck = new QCheckBox(checkText, this);
     confirmCheck->setStyleSheet("font-weight: 600; font-size: 13px; color: #b91c1c; padding: 6px 0;");
     layout->addWidget(confirmCheck);
 
@@ -1889,7 +2016,7 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
       saveBtn(nullptr)
 {
     setWindowTitle(hubType == HubType::INBOUND
-        ? "Cập Nhật Đợt Giao Nhận Hàng"
+        ? "Cập Nhật Đợt Nhận Hàng"
         : "Cập Nhật Đợt Xuất Hàng");
     setMinimumWidth(480);
     setStyleSheet(commonDialogStyleSheet());
@@ -1908,14 +2035,19 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
 
     auto* titleLbl = new QLabel(
         hubType == HubType::INBOUND
-            ? "🚚 Cập Nhật Tiến Độ Đợt Giao Nhận"
+            ? "🚚 Cập Nhật Tiến Độ Đợt Nhận Hàng"
             : "🚚 Cập Nhật Tiến Độ Đợt Xuất Hàng",
         this
     );
     titleLbl->setStyleSheet("font-size: 16px; font-weight: 700; color: #0f172a;");
     mainLayout->addWidget(titleLbl);
 
-    auto* group = new QGroupBox("Thông tin đợt vận chuyển && thời gian thực tế", this);
+    auto* group = new QGroupBox(
+        hubType == HubType::INBOUND
+            ? "Thông tin đợt nhận hàng && thời gian thực tế"
+            : "Thông tin đợt xuất hàng && thời gian thực tế",
+        this
+    );
     auto* grid = new QGridLayout(group);
     grid->setHorizontalSpacing(14);
     grid->setVerticalSpacing(9);
@@ -2005,9 +2137,10 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
 
     bool isCompleted = (initialStatusStr == "COMPLETED" || initialStatusStr == "CANCELLED");
     if (isCompleted) {
+        QString batchLabel = (hubType == HubType::INBOUND) ? "Đợt nhận hàng" : "Đợt xuất hàng";
         auto* warnLbl = new QLabel(
-            QString("🔒 <b>Đợt giao nhận đã ở trạng thái [%1].</b><br>Toàn bộ thông tin và trạng thái đợt này đã bị khóa vĩnh viễn.")
-                .arg(UiLocalization::localizeStatus(initialStatusStr)),
+            QString("🔒 <b>%1 đã ở trạng thái [%2].</b><br>Toàn bộ thông tin và trạng thái đợt này đã bị khóa vĩnh viễn.")
+                .arg(batchLabel, UiLocalization::localizeStatus(initialStatusStr)),
             this
         );
         warnLbl->setStyleSheet("background-color: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #ef4444; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #991b1b;");
@@ -2045,7 +2178,9 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
 void LogisticsUpdateDialog::onSave()
 {
     if (initialStatusStr == "COMPLETED" || initialStatusStr == "CANCELLED") {
-        QMessageBox::critical(this, "Không thể cập nhật", "Đợt giao nhận đã hoàn tất hoặc bị hủy, không thể thay đổi trạng thái nữa.");
+        QString batchLabel = (hubType == HubType::INBOUND) ? "Đợt nhận hàng" : "Đợt xuất hàng";
+        QMessageBox::critical(this, "Không thể cập nhật",
+            QString("%1 đã hoàn thành hoặc bị hủy, không thể thay đổi trạng thái nữa.").arg(batchLabel));
         return;
     }
 
@@ -2057,7 +2192,7 @@ void LogisticsUpdateDialog::onSave()
     if (newStatus == "COMPLETED") {
         CompletionConfirmationDialog confirmDlg(
             batchCodeStr,
-            (hubType == HubType::INBOUND ? "đợt giao nhận" : "đợt xuất hàng"),
+            (hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng"),
             this
         );
         if (confirmDlg.exec() != QDialog::Accepted) {
@@ -2068,7 +2203,7 @@ void LogisticsUpdateDialog::onSave()
     if (newStatus == "CANCELLED") {
         CancellationConfirmationDialog cancelDlg(
             batchCodeStr,
-            (hubType == HubType::INBOUND ? "đợt giao nhận" : "đợt xuất hàng"),
+            (hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng"),
             this
         );
         if (cancelDlg.exec() != QDialog::Accepted) {
@@ -2090,11 +2225,15 @@ void LogisticsUpdateDialog::onSave()
 
     OperationResult res = user_update::updateRecord(db, tableName, logId, cols, vals);
     if (!res.success) {
-        QMessageBox::critical(this, "Không thể cập nhật đợt vận chuyển", QString::fromStdString(res.message));
+        QMessageBox::critical(this,
+            hubType == HubType::INBOUND ? "Không thể cập nhật đợt nhận hàng" : "Không thể cập nhật đợt xuất hàng",
+            QString::fromStdString(res.message));
         return;
     }
 
-    QMessageBox::information(this, "Thành công", "Đã cập nhật thông tin đợt vận chuyển thành công.");
+    QMessageBox::information(this, "Thành công",
+        hubType == HubType::INBOUND ? "Đã cập nhật thông tin đợt nhận hàng thành công."
+                                    : "Đã cập nhật thông tin đợt xuất hàng thành công.");
     accept();
 }
 
@@ -2146,7 +2285,9 @@ void LogisticsProductStatusSummaryDialog::setupUI()
     mainLayout->addWidget(titleLbl);
 
     auto* subTitleLbl = new QLabel(
-        "Bảng thống kê số lượng theo từng trạng thái linh kiện của từng sản phẩm trong đợt giao nhận này.",
+        hubType == HubType::INBOUND
+            ? "Bảng thống kê số lượng theo từng trạng thái linh kiện của từng sản phẩm trong đợt nhận hàng này."
+            : "Bảng thống kê số lượng theo từng trạng thái linh kiện của từng sản phẩm trong đợt xuất hàng này.",
         this
     );
     subTitleLbl->setStyleSheet("font-size: 12px; color: #64748b;");
@@ -2433,8 +2574,8 @@ LogisticsBatchDialog::LogisticsBatchDialog(
       expectedDateEdit(nullptr), itemsTable(nullptr)
 {
     setWindowTitle(hubType == HubType::INBOUND
-        ? "Tạo Đợt Nhận Hàng Mới (Delivery Batch)"
-        : "Tạo Đợt Xuất Hàng Mới (Shipment Batch)");
+        ? "Tạo Đợt Nhận Hàng Mới"
+        : "Tạo Đợt Xuất Hàng Mới");
     resize(840, 500);
     setStyleSheet(commonDialogStyleSheet());
 
@@ -2462,14 +2603,17 @@ void LogisticsBatchDialog::setupUI()
 
     auto* titleLbl = new QLabel(
         hubType == HubType::INBOUND
-            ? "➕ Thêm Đợt Giao Nhận Bổ Sung Cho Đơn Nhập: " + orderCodeStr
-            : "➕ Thêm Đợt Xuất Kiện Bổ Sung Cho Đơn Xuất: " + orderCodeStr,
+            ? "➕ Thêm Đợt Nhận Hàng Bổ Sung Cho Đơn Nhập: " + orderCodeStr
+            : "➕ Thêm Đợt Xuất Hàng Bổ Sung Cho Đơn Xuất: " + orderCodeStr,
         this
     );
     titleLbl->setStyleSheet("font-size: 16px; font-weight: 700; color: #0f172a;");
     mainLayout->addWidget(titleLbl);
 
-    auto* topGroup = new QGroupBox("Thiết lập đợt giao nhận", this);
+    auto* topGroup = new QGroupBox(
+        hubType == HubType::INBOUND ? "Thiết lập đợt nhận hàng" : "Thiết lập đợt xuất hàng",
+        this
+    );
     auto* topForm = new QFormLayout(topGroup);
     topForm->setSpacing(10);
 
@@ -2515,7 +2659,10 @@ void LogisticsBatchDialog::setupUI()
     cancelBtn->setObjectName("cancelBtn");
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
 
-    auto* saveBtn = new QPushButton("💾 Tạo đợt giao nhận", this);
+    auto* saveBtn = new QPushButton(
+        hubType == HubType::INBOUND ? "💾 Tạo đợt nhận hàng" : "💾 Tạo đợt xuất hàng",
+        this
+    );
     saveBtn->setObjectName("saveBtn");
     connect(saveBtn, &QPushButton::clicked, this, &LogisticsBatchDialog::onSave);
 
@@ -2637,7 +2784,9 @@ void LogisticsBatchDialog::onSave()
         : user_create::createShipmentBatch(db, txnId, expDate.toStdString(), batchItems);
 
     if (!res.success) {
-        QMessageBox::critical(this, "Không thể tạo đợt giao nhận", QString::fromStdString(res.message));
+        QMessageBox::critical(this,
+            hubType == HubType::INBOUND ? "Không thể tạo đợt nhận hàng" : "Không thể tạo đợt xuất hàng",
+            QString::fromStdString(res.message));
         return;
     }
 
@@ -3226,7 +3375,7 @@ void SimulationToolDialog::setupUI()
 
     recordNowBtn = new QPushButton("⚡ Giả lập quét vào đợt (Nhập mềm)", genBox);
     recordNowBtn->setCursor(Qt::PointingHandCursor);
-    recordNowBtn->setToolTip("Đưa mã Serial này vào danh sách chờ lưu của đợt nhập (chưa ghi vào CSDL)");
+    recordNowBtn->setToolTip("Đưa mã Serial này vào danh sách chờ lưu của đợt nhập (chưa ghi vào hệ thống)");
     recordNowBtn->setEnabled(false);
     recordNowBtn->setStyleSheet(
         "QPushButton { background-color: #16a34a; border: none; border-radius: 5px; padding: 7px 16px; font-weight: 600; color: #ffffff; }"
@@ -3837,12 +3986,14 @@ void UnitEntryDialog::setupUI()
     mainLayout->addWidget(headerBox);
 
     if (isLogisticsCompleted) {
+        QString batchWord = (hubType == HubType::INBOUND) ? "đợt nhận hàng" : "đợt xuất hàng";
         QString bannerText = (parentOrderStatus == "COMPLETED" || parentOrderStatus == "CANCELLED")
-            ? QString("ℹ️ <b>Chế độ chỉ xem:</b> Đơn giao dịch [%1] đã ở trạng thái <code>%2</code>. "
-                      "Toàn bộ các đợt vận chuyển liên quan đã bị khóa vĩnh viễn. Bạn có thể xem danh sách và lịch sử nhưng không thể quét thêm hoặc chỉnh sửa linh kiện.")
-                .arg(parentOrderCodeStr, UiLocalization::localizeStatus(QString::fromStdString(parentOrderStatus)))
-            : "ℹ️ <b>Chế độ chỉ xem:</b> Đợt giao nhận này đã hoàn thành. "
-              "Toàn bộ dữ liệu linh kiện đã bị khóa vĩnh viễn. Bạn có thể xem danh sách và lịch sử nhưng không thể chỉnh sửa.";
+            ? QString("ℹ️ <b>Chế độ chỉ xem:</b> Đơn hàng [%1] đã ở trạng thái <code>%2</code>. "
+                      "Toàn bộ các %3 thuộc đơn đã bị khóa vĩnh viễn. Bạn có thể xem danh sách và lịch sử nhưng không thể quét thêm hoặc chỉnh sửa linh kiện.")
+                .arg(parentOrderCodeStr, UiLocalization::localizeStatus(QString::fromStdString(parentOrderStatus)), batchWord)
+            : QString("ℹ️ <b>Chế độ chỉ xem:</b> %1 này đã hoàn thành. "
+                      "Toàn bộ dữ liệu linh kiện đã bị khóa vĩnh viễn. Bạn có thể xem danh sách và lịch sử nhưng không thể chỉnh sửa.")
+                .arg(hubType == HubType::INBOUND ? "Đợt nhận hàng" : "Đợt xuất hàng");
 
         auto* warnBanner = new QLabel(bannerText, this);
         warnBanner->setStyleSheet("background-color: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #2563eb; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #1e40af;");
@@ -3991,8 +4142,8 @@ void UnitEntryDialog::setupUI()
     bHeaderRow->setSpacing(8);
     auto* bTitleLbl = new QLabel(
         hubType == HubType::INBOUND
-            ? "📋 Danh sách linh kiện đã ghi nhận trong đợt (Đã lưu CSDL & Chờ lưu)"
-            : "📋 Danh sách linh kiện đã ghi nhận trong đợt (Đã lưu CSDL & Chờ xuất)",
+            ? "📋 Danh sách linh kiện đã ghi nhận trong đợt (Đã lưu & Chờ lưu)"
+            : "📋 Danh sách linh kiện đã ghi nhận trong đợt (Đã lưu & Chờ xuất)",
         tabBatchOverview
     );
     bTitleLbl->setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a;");
@@ -4508,7 +4659,7 @@ void UnitEntryDialog::updateSaveButtonState()
                 parts << QString("<b>%1</b> cập nhật trạng thái").arg(modCount);
             }
             statusSummaryLabel->setText(
-                QString("⚠️ Có %1 (chưa ghi CSDL). Bấm <b>Xác nhận %2</b> để ghi nhận.")
+                QString("⚠️ Có %1 (chưa lưu). Bấm <b>Xác nhận %2</b> để ghi nhận.")
                     .arg(parts.join(" và ")).arg(actionWord)
             );
             statusSummaryLabel->setStyleSheet("color: #b45309; font-weight: 600; font-size: 13px;");
@@ -4608,7 +4759,9 @@ void UnitEntryDialog::removePendingUnitBySerial(const std::string& sn)
 bool UnitEntryDialog::recordPendingInboundSerial(int productId, const QString& serial, const QString& status, QString& outErrMsg, bool refreshViews)
 {
     if (!db || isLogisticsCompleted) {
-        outErrMsg = "Đợt giao nhận đã hoàn thành hoặc CSDL chưa sẵn sàng.";
+        outErrMsg = hubType == HubType::INBOUND
+            ? "Đợt nhận hàng đã hoàn thành hoặc dữ liệu hệ thống chưa sẵn sàng."
+            : "Đợt xuất hàng đã hoàn thành hoặc dữ liệu hệ thống chưa sẵn sàng.";
         return false;
     }
 
@@ -4620,7 +4773,9 @@ bool UnitEntryDialog::recordPendingInboundSerial(int productId, const QString& s
         }
     }
     if (itemIdx < 0) {
-        outErrMsg = "Sản phẩm không thuộc đợt giao nhận này.";
+        outErrMsg = hubType == HubType::INBOUND
+            ? "Sản phẩm không thuộc đợt nhận hàng này."
+            : "Sản phẩm không thuộc đợt xuất hàng này.";
         return false;
     }
 
@@ -4696,7 +4851,7 @@ bool UnitEntryDialog::recordPendingInboundSerial(int productId, const QString& s
         refreshAllViews(true);
         showToast(QString("⚡ Đã thêm [%1] vào danh sách chờ lưu cho '%2'!").arg(sn, itm.productName), true);
         if (inboundFeedbackLabel) {
-            inboundFeedbackLabel->setText(QString("✅ Đã thêm [%1] vào danh sách chờ lưu. (Nhớ bấm 'Xác nhận lưu kết quả' để ghi vào CSDL)").arg(sn));
+            inboundFeedbackLabel->setText(QString("✅ Đã thêm [%1] vào danh sách chờ lưu. (Nhớ bấm 'Xác nhận lưu kết quả' để lưu vào hệ thống)").arg(sn));
             inboundFeedbackLabel->setStyleSheet("font-size: 12px; color: #2563eb; font-weight: 600;");
         }
     }
@@ -4733,7 +4888,7 @@ void UnitEntryDialog::removePendingOutboundUnitBySerial(const std::string& sn)
 bool UnitEntryDialog::recordPendingOutboundSerial(int productId, const QString& serial, QString& outErrMsg)
 {
     if (!db || hubType != HubType::OUTBOUND || isLogisticsCompleted) {
-        outErrMsg = "Đợt giao nhận đã hoàn thành hoặc trạng thái không hợp lệ.";
+        outErrMsg = "Đợt xuất hàng đã hoàn thành hoặc trạng thái không hợp lệ.";
         return false;
     }
 
@@ -5527,7 +5682,7 @@ void UnitEntryDialog::onInboundProductSelected(int productId)
             else itSt->setForeground(QColor(71, 85, 105));
             prodUnitsTable->setItem(rowIdx, 2, itSt);
 
-            auto* itTime = new QTableWidgetItem("Đã lưu CSDL");
+            auto* itTime = new QTableWidgetItem("Đã lưu");
             itTime->setTextAlignment(Qt::AlignCenter);
             itTime->setForeground(QColor("#64748b"));
 
@@ -5535,7 +5690,7 @@ void UnitEntryDialog::onInboundProductSelected(int productId)
             if (!u->originalStatus.empty() && u->originalStatus != u->savedStatus) {
                 itClass = new QTableWidgetItem("Đã lưu");
                 itClass->setForeground(QColor("#16a34a"));
-                itClass->setToolTip(QString("Đã đổi trạng thái và lưu CSDL (%1 -> %2)")
+                itClass->setToolTip(QString("Đã đổi trạng thái và lưu (%1 -> %2)")
                     .arg(translateUnitStatus(QString::fromStdString(u->originalStatus)), translateUnitStatus(QString::fromStdString(u->savedStatus))));
             } else if (u->isModified) {
                 itClass = new QTableWidgetItem("Chưa lưu");
@@ -5732,7 +5887,7 @@ void UnitEntryDialog::onBatchPasteSerials()
         QMessageBox::information(this, "Kết quả nhập hàng",
             QString("Đã thêm thành công <b>%1 / %2</b> mã Serial vào danh sách chờ lưu cho sản phẩm [%3]!<br><br>"
                     "<i>Lưu ý:</i> Các mã này đang ở trạng thái <b>Chờ lưu</b> trên giao diện. "
-                    "Bạn có thể kiểm tra, xóa bỏ nếu nhập nhầm, hoặc bấm nút <b>'Xác nhận lưu kết quả'</b> để ghi vào CSDL.")
+                    "Bạn có thể kiểm tra, xóa bỏ nếu nhập nhầm, hoặc bấm nút <b>'Xác nhận lưu kết quả'</b> để lưu vào hệ thống.")
                 .arg(successCount).arg(rawList.size()).arg(itm.productCode));
     } else {
         QMessageBox::warning(this, "Không thể ghi nhận",
@@ -5990,7 +6145,10 @@ void UnitEntryDialog::refreshAllViews(bool scrollToBottom)
 void UnitEntryDialog::onSaveChanges()
 {
     if (isLogisticsCompleted) {
-        QMessageBox::warning(this, "Đợt đã hoàn thành", "Đợt giao nhận này đã hoàn thành, không thể lưu thay đổi trạng thái linh kiện nữa.");
+        QMessageBox::warning(this, "Đợt đã hoàn thành",
+            hubType == HubType::INBOUND
+                ? "Đợt nhận hàng này đã hoàn thành, không thể lưu thay đổi trạng thái linh kiện nữa."
+                : "Đợt xuất hàng này đã hoàn thành, không thể lưu thay đổi trạng thái linh kiện nữa.");
         return;
     }
 
@@ -6014,7 +6172,7 @@ void UnitEntryDialog::onSaveChanges()
         "<ul style='margin-left: -15px; margin-top: 4px; margin-bottom: 8px;'>"
     );
     if (pendingInCount > 0) {
-        confirmMsg += QString("<li>Ghi nhận chính thức <b>%1</b> linh kiện mới vào CSDL kho hàng.</li>").arg(pendingInCount);
+        confirmMsg += QString("<li>Ghi nhận chính thức <b>%1</b> linh kiện mới vào kho hàng.</li>").arg(pendingInCount);
     }
     if (pendingOutCount > 0) {
         confirmMsg += QString("<li>Xuất chính thức <b>%1</b> linh kiện đã chọn ra khỏi kho cho đợt xuất này.</li>").arg(pendingOutCount);
@@ -6026,7 +6184,7 @@ void UnitEntryDialog::onSaveChanges()
         "</ul>"
         "<div style='background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; padding: 8px 12px; margin-top: 8px; border-radius: 4px; color: #92400e;'>"
         "⚠️ <b>CẢNH BÁO QUAN TRỌNG:</b><br>"
-        "Sau khi xác nhận, toàn bộ linh kiện sẽ được ghi nhận vào CSDL, cập nhật số lượng tồn kho và ghi nhận lịch sử đợt. "
+        "Sau khi xác nhận, toàn bộ linh kiện sẽ được ghi nhận vào hệ thống, cập nhật số lượng tồn kho và ghi nhận lịch sử đợt. "
         "Bạn sẽ <b>không thể xóa nhanh</b> các linh kiện này trên giao diện nữa."
         "</div>"
         "</div>"
@@ -6060,8 +6218,8 @@ void UnitEntryDialog::onSaveChanges()
         if (!res.success) {
             QMessageBox::critical(
                 this, "Lỗi lưu linh kiện mới",
-                QString("Có lỗi xảy ra khi ghi nhận linh kiện vào CSDL:<br><b>%1</b><br><br>"
-                        "Toàn bộ thao tác nhập trong đợt lưu này đã được hoàn tác (Rollback). Vui lòng kiểm tra lại danh sách chờ lưu.")
+                QString("Không thể lưu danh sách linh kiện mới:<br><b>%1</b><br><br>"
+                        "Toàn bộ thao tác nhập trong lần lưu này đã được hoàn tác tự động. Vui lòng kiểm tra lại danh sách chờ lưu.")
                     .arg(QString::fromStdString(res.message))
             );
             loadBatchData();
@@ -6086,8 +6244,8 @@ void UnitEntryDialog::onSaveChanges()
         if (!res.success) {
             QMessageBox::critical(
                 this, "Lỗi xuất linh kiện",
-                QString("Có lỗi xảy ra khi xuất linh kiện vào CSDL:<br><b>%1</b><br><br>"
-                        "Toàn bộ thao tác xuất trong đợt lưu này đã được hoàn tác (Rollback). Vui lòng kiểm tra lại danh sách chờ xuất.")
+                QString("Không thể xuất danh sách linh kiện:<br><b>%1</b><br><br>"
+                        "Toàn bộ thao tác xuất trong lần lưu này đã được hoàn tác tự động. Vui lòng kiểm tra lại danh sách chờ xuất.")
                     .arg(QString::fromStdString(res.message))
             );
             loadBatchData();
@@ -6127,13 +6285,13 @@ void UnitEntryDialog::onSaveChanges()
 
     QString successMsg = "✅ Đã lưu thành công ";
     if (savedPendingInCount > 0 && modCount > 0) {
-        successMsg += QString("<b>%1</b> linh kiện mới và <b>%2</b> cập nhật trạng thái vào CSDL!").arg(savedPendingInCount).arg(modCount);
+        successMsg += QString("<b>%1</b> linh kiện mới và <b>%2</b> cập nhật trạng thái vào hệ thống!").arg(savedPendingInCount).arg(modCount);
     } else if (savedPendingInCount > 0) {
-        successMsg += QString("<b>%1</b> linh kiện mới vào CSDL!").arg(savedPendingInCount);
+        successMsg += QString("<b>%1</b> linh kiện mới vào hệ thống!").arg(savedPendingInCount);
     } else if (savedPendingOutCount > 0) {
-        successMsg += QString("xuất <b>%1</b> linh kiện vào CSDL!").arg(savedPendingOutCount);
+        successMsg += QString("xuất <b>%1</b> linh kiện!").arg(savedPendingOutCount);
     } else {
-        successMsg += QString("trạng thái của <b>%1</b> linh kiện vào CSDL!").arg(modCount);
+        successMsg += QString("trạng thái của <b>%1</b> linh kiện vào hệ thống!").arg(modCount);
     }
 
     QMessageBox::information(this, "Lưu thành công", successMsg);
@@ -6148,7 +6306,9 @@ void UnitEntryDialog::onDirectSerialEntered()
 {
     if (!db) return;
     if (isLogisticsCompleted) {
-        showToast("⚠️ Đợt giao nhận này đã hoàn thành. Thao tác đã bị khóa.", false);
+        showToast(hubType == HubType::INBOUND
+            ? "⚠️ Đợt nhận hàng này đã hoàn thành. Thao tác đã bị khóa."
+            : "⚠️ Đợt xuất hàng này đã hoàn thành. Thao tác đã bị khóa.", false);
         return;
     }
 
@@ -6335,11 +6495,13 @@ void UnitEntryDialog::fillSerialInput(const QString& serial)
 bool UnitEntryDialog::recordCustomSerial(const QString& serial, QString& outErrMsg)
 {
     if (!db) {
-        outErrMsg = "Cơ sở dữ liệu chưa sẵn sàng.";
+        outErrMsg = "Hệ thống dữ liệu chưa sẵn sàng.";
         return false;
     }
     if (isLogisticsCompleted) {
-        outErrMsg = "Đợt giao nhận này đã hoàn thành. Thao tác đã bị khóa.";
+        outErrMsg = hubType == HubType::INBOUND
+            ? "Đợt nhận hàng này đã hoàn thành. Thao tác đã bị khóa."
+            : "Đợt xuất hàng này đã hoàn thành. Thao tác đã bị khóa.";
         return false;
     }
 
@@ -6504,7 +6666,9 @@ void UnitEntryDialog::onCandidateSerialsSelected(const Vector<std::string>& seri
 {
     if (!db || serials.empty()) return;
     if (isLogisticsCompleted) {
-        showToast("⚠️ Đợt giao nhận này đã hoàn thành. Thao tác đã bị khóa.", false);
+        showToast(hubType == HubType::INBOUND
+            ? "⚠️ Đợt nhận hàng này đã hoàn thành. Thao tác đã bị khóa."
+            : "⚠️ Đợt xuất hàng này đã hoàn thành. Thao tác đã bị khóa.", false);
         return;
     }
 
@@ -6576,7 +6740,9 @@ void UnitEntryDialog::onBatchAutoGenerateUnits()
 {
     if (!db) return;
     if (isLogisticsCompleted) {
-        showToast("⚠️ Đợt giao nhận này đã hoàn thành. Thao tác đã bị khóa.", false);
+        showToast(hubType == HubType::INBOUND
+            ? "⚠️ Đợt nhận hàng này đã hoàn thành. Thao tác đã bị khóa."
+            : "⚠️ Đợt xuất hàng này đã hoàn thành. Thao tác đã bị khóa.", false);
         return;
     }
 

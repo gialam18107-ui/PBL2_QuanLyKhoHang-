@@ -622,7 +622,7 @@ void TransactionHubWidget::setupSplitterUI(QVBoxLayout* mainLayout)
 
     auto* rightUpperHeaderLayout = new QHBoxLayout();
     QString rightUpperTitle = (hubType == HubType::INBOUND)
-        ? "🚚 Các đợt giao nhận"
+        ? "🚚 Các đợt nhận hàng"
         : "🚚 Các đợt xuất hàng";
     auto* rightUpperTitleLabel = new QLabel(rightUpperTitle, rightUpperContainer);
     rightUpperTitleLabel->setStyleSheet("font-size: 13px; font-weight: bold; color: #1e293b;");
@@ -1633,7 +1633,10 @@ void TransactionHubWidget::renderLogisticsDetails()
 void TransactionHubWidget::onLogisticsProductSummaryClicked()
 {
     if (currentLogisticsCode.empty()) {
-        QMessageBox::information(this, "Thông báo", "Vui lòng chọn một đợt vận chuyển ở bảng trên để xem chi tiết số lượng đợt.");
+        QMessageBox::information(this, "Thông báo",
+            hubType == HubType::INBOUND
+                ? "Vui lòng chọn một đợt nhận hàng ở bảng trên để xem chi tiết số lượng đợt."
+                : "Vui lòng chọn một đợt xuất hàng ở bảng trên để xem chi tiết số lượng đợt.");
         return;
     }
 
@@ -1769,7 +1772,7 @@ const Record* TransactionHubWidget::getSelectedMasterRecord(bool warnIfNone)
     }
     if (row < 0 || row >= static_cast<int>(cachedTransactions.size()) || masterTable->isRowHidden(row)) {
         if (warnIfNone) {
-            QMessageBox::warning(this, "Chưa chọn đơn giao dịch", "Vui lòng chọn một đơn giao dịch ở bảng trên trước khi thực hiện thao tác!");
+            QMessageBox::warning(this, "Chưa chọn đơn hàng", "Vui lòng chọn một đơn hàng ở bảng trên trước khi thực hiện thao tác!");
         }
         return nullptr;
     }
@@ -1789,7 +1792,11 @@ const Record* TransactionHubWidget::getSelectedLogisticsRecord(bool warnIfNone)
     }
     if (row < 0 || row >= static_cast<int>(cachedLogistics.size()) || logisticsTable->isRowHidden(row)) {
         if (warnIfNone) {
-            QMessageBox::warning(this, "Chưa chọn đợt giao nhận / xuất hàng", "Vui lòng chọn một đợt vận chuyển ở bảng bên phải trước khi thực hiện thao tác!");
+            QMessageBox::warning(this,
+            hubType == HubType::INBOUND ? "Chưa chọn đợt nhận hàng" : "Chưa chọn đợt xuất hàng",
+            hubType == HubType::INBOUND
+                ? "Vui lòng chọn một đợt nhận hàng ở bảng bên phải trước khi thực hiện thao tác!"
+                : "Vui lòng chọn một đợt xuất hàng ở bảng bên phải trước khi thực hiện thao tác!");
         }
         return nullptr;
     }
@@ -1935,7 +1942,7 @@ void TransactionHubWidget::onUpdateOrderStatusClicked()
     }
 
     if (txnId <= 0) {
-        QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được khóa chính nội bộ của đơn giao dịch.");
+        QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được mã nội bộ của đơn hàng.");
         return;
     }
 
@@ -2026,7 +2033,7 @@ void TransactionHubWidget::onEditOrderNoteClicked()
     }
 
     if (txnId <= 0) {
-        QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được khóa chính nội bộ của đơn giao dịch.");
+        QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được mã nội bộ của đơn hàng.");
         return;
     }
 
@@ -2183,15 +2190,20 @@ void TransactionHubWidget::onUpdateLogisticsClicked()
         logId = user_query::resolve_logistics_id_by_code(db, batchCode.toStdString(), hubType == HubType::INBOUND);
     }
     if (logId <= 0) {
-        QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được khóa chính nội bộ của đợt vận chuyển.");
+        QMessageBox::critical(this, "Lỗi dữ liệu",
+            hubType == HubType::INBOUND
+                ? "Không xác định được mã nội bộ của đợt nhận hàng."
+                : "Không xác định được mã nội bộ của đợt xuất hàng.");
         return;
     }
 
     std::string parentOrderStatus = db ? user_query::get_order_status_by_code(db, parentCode.toStdString(), hubType == HubType::INBOUND) : "";
     if (parentOrderStatus == "COMPLETED" || parentOrderStatus == "CANCELLED") {
-        QMessageBox::warning(this, "Đợt giao nhận đã bị khóa",
-            QString("Đơn hàng %1 đang ở trạng thái [%2]. Toàn bộ các đợt vận chuyển liên quan đã bị khóa.")
-                .arg(parentCode, UiLocalization::localizeStatus(QString::fromStdString(parentOrderStatus))));
+        QMessageBox::warning(this,
+            hubType == HubType::INBOUND ? "Đợt nhận hàng đã bị khóa" : "Đợt xuất hàng đã bị khóa",
+            QString("Đơn hàng %1 đang ở trạng thái [%2]. Toàn bộ các %3 thuộc đơn đã bị khóa.")
+                .arg(parentCode, UiLocalization::localizeStatus(QString::fromStdString(parentOrderStatus)),
+                     hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng"));
         return;
     }
 
@@ -2224,7 +2236,8 @@ void TransactionHubWidget::onUpdateLogisticsClicked()
             }
         }
 
-        QString summary = QString("Đã cập nhật tiến độ đợt vận chuyển %1").arg(batchCode);
+        QString summary = QString("Đã cập nhật tiến độ %1 %2")
+            .arg(hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng", batchCode);
         if (onMarkDirty) {
             onMarkDirty(summary);
         } else if (onDataChanged) {
@@ -2287,9 +2300,10 @@ QString TransactionHubWidget::formatValue(const Value& val)
 
 void TransactionHubWidget::onAddLogisticsBatchClicked()
 {
+    QString batchWord = (hubType == HubType::INBOUND) ? "đợt nhận hàng" : "đợt xuất hàng";
     QMessageBox::warning(this, "Không được phép thực hiện",
-        "Hệ thống không cho phép tạo thêm đợt giao/xuất hàng sau khi đã xác nhận đơn transaction.\n"
-        "Toàn bộ đợt giao nhận phải được ấn định và tạo đồng thời lúc tạo đơn.");
+        QString("Hệ thống không cho phép tạo thêm %1 sau khi đã xác nhận đơn hàng.\n"
+                "Toàn bộ các %1 phải được ấn định và tạo đồng thời lúc tạo đơn.").arg(batchWord));
     return;
 
     const Record* rec = getSelectedMasterRecord(true);
@@ -2336,7 +2350,7 @@ void TransactionHubWidget::onAddLogisticsBatchClicked()
     }
 
     if (txnId <= 0) {
-        QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được khóa chính nội bộ của đơn hàng.");
+        QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được mã nội bộ của đơn hàng.");
         return;
     }
 
@@ -2350,8 +2364,9 @@ void TransactionHubWidget::onAddLogisticsBatchClicked()
 
     if (ordStatus == "COMPLETED" || ordStatus == "CANCELLED") {
         QMessageBox::warning(this, "Đơn hàng đã khóa",
-            QString("Đơn hàng %1 đang ở trạng thái [%2]. Không thể tạo thêm đợt giao nhận mới.")
-                .arg(orderCode, UiLocalization::localizeStatus(QString::fromStdString(ordStatus))));
+            QString("Đơn hàng %1 đang ở trạng thái [%2]. Không thể tạo thêm %3 mới.")
+                .arg(orderCode, UiLocalization::localizeStatus(QString::fromStdString(ordStatus)),
+                     hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng"));
         return;
     }
 
@@ -2362,7 +2377,8 @@ void TransactionHubWidget::onAddLogisticsBatchClicked()
             currentLogisticsCode = dlg.getCreatedBatchCode().toStdString();
         }
         if (onDataChanged) {
-            onDataChanged(QString("Đã thêm đợt giao nhận mới cho đơn %1").arg(orderCode));
+            onDataChanged(QString("Đã thêm %1 mới cho đơn %2")
+            .arg(hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng", orderCode));
         } else if (onRefresh) {
             onRefresh();
         }
@@ -2411,7 +2427,10 @@ void TransactionHubWidget::onManageUnitsClicked()
 
     if (parentCode.isEmpty()) parentCode = QString::fromStdString(currentOrderCode);
     if (logId <= 0) {
-        QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được khóa chính nội bộ của đợt giao nhận.");
+        QMessageBox::critical(this, "Lỗi dữ liệu",
+            hubType == HubType::INBOUND
+                ? "Không xác định được mã nội bộ của đợt nhận hàng."
+                : "Không xác định được mã nội bộ của đợt xuất hàng.");
         return;
     }
 

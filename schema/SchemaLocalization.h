@@ -26,8 +26,8 @@ inline std::string statusVi(const std::string& raw)
     if (up == "WARRANTY") return "Bảo hành";
     if (up == "SCRAPPED") return "Lỗi/hỏng";
     if (up == "OUT") return "Đã xuất";
-    if (up == "PENDING") return "Chờ xử lí";
-    if (up == "PROCESSING" || up == "IN_PROGRESS") return "Đang xử lí";
+    if (up == "PENDING") return "Chờ xử lý";
+    if (up == "PROCESSING" || up == "IN_PROGRESS") return "Đang xử lý";
     if (up == "RECEIVING") return "Đang nhận hàng";
     if (up == "PICKING") return "Đang lấy hàng";
     if (up == "COMPLETED") return "Hoàn thành";

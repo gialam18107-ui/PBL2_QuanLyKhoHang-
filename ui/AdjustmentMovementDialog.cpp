@@ -269,7 +269,7 @@ void AdjustmentMovementCreateDialog::setupUI()
     bottomLayout->setContentsMargins(0, 4, 0, 0);
     bottomLayout->setSpacing(6);
 
-    auto* stagedHdr = new QLabel("📋 <b>Danh sách dòng điều chuyển đã khai báo</b>", bottomContainer);
+    auto* stagedHdr = new QLabel("📋 <b>Danh sách dòng điều chỉnh đã khai báo</b>", bottomContainer);
     stagedHdr->setStyleSheet("font-size: 13px; color: #1e293b;");
     bottomLayout->addWidget(stagedHdr);
 
@@ -471,14 +471,14 @@ void AdjustmentMovementCreateDialog::populateChecks()
 void AdjustmentMovementCreateDialog::onAddItem()
 {
     if (!productPicker || !productPicker->hasSelection()) {
-        QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm cần điều chuyển.");
+        QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm cần điều chỉnh.");
         return;
     }
 
     const Record rec = productPicker->getSelectedProduct();
     int pid = ProductPickerWidget::recInt(rec, "product_id", 0);
     if (pid <= 0) {
-        QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm cần điều chuyển.");
+        QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm cần điều chỉnh.");
         return;
     }
 
@@ -498,7 +498,7 @@ void AdjustmentMovementCreateDialog::onAddItem()
 
     int qty = quantitySpin->value();
     if (qty <= 0) {
-        QMessageBox::warning(this, "Số lượng không hợp lệ", "Số lượng điều chuyển phải lớn hơn 0.");
+        QMessageBox::warning(this, "Số lượng không hợp lệ", "Số lượng điều chỉnh phải lớn hơn 0.");
         return;
     }
 
@@ -577,7 +577,7 @@ void AdjustmentMovementCreateDialog::renderItemsTable()
             QFont bf = qItem->font();
             bf.setBold(true);
             qItem->setFont(bf);
-            qItem->setToolTip(QString("Cảnh báo: Số lượng điều chuyển (%1) vượt tồn '%2' (%3).")
+            qItem->setToolTip(QString("Cảnh báo: Số lượng điều chỉnh (%1) vượt tồn '%2' (%3).")
                 .arg(item.quantity).arg(translateStatus(item.fromStatus)).arg(srcStock));
         }
         itemsTable->setItem(r, 5, qItem);
@@ -597,7 +597,7 @@ void AdjustmentMovementCreateDialog::onSaveMovement()
     if (!db) return;
 
     if (stagedItems.empty()) {
-        QMessageBox::warning(this, "Chi tiết trống", "Vui lòng thêm ít nhất một sản phẩm cần điều chuyển.");
+        QMessageBox::warning(this, "Chi tiết trống", "Vui lòng thêm ít nhất một sản phẩm cần điều chỉnh.");
         return;
     }
 
@@ -611,7 +611,7 @@ void AdjustmentMovementCreateDialog::onSaveMovement()
     }
 
     if ((reason == "STOCKTAKE_DIFF" || reason == "STOCK_DIFF") && srcCode.isEmpty()) {
-        QMessageBox::warning(this, "Thiếu đợt kiểm kho", "Lý do điều chuyển do lệch kiểm kê bắt buộc phải có mã đợt kiểm kho gốc.");
+        QMessageBox::warning(this, "Thiếu đợt kiểm kho", "Lý do điều chỉnh do lệch kiểm kê bắt buộc phải có mã đợt kiểm kho gốc.");
         sourceCheckCombo->setFocus();
         return;
     }
@@ -634,7 +634,7 @@ void AdjustmentMovementCreateDialog::onSaveMovement()
     );
 
     if (!res.success) {
-        QMessageBox::critical(this, "Không thể tạo phiếu điều chuyển", QString::fromStdString(res.message));
+        QMessageBox::critical(this, "Không thể tạo phiếu điều chỉnh", QString::fromStdString(res.message));
         return;
     }
 
@@ -977,7 +977,7 @@ void AdjustmentSimulationDialog::setupUI()
     mainLayout->setSpacing(8);
 
     auto* topHeader = new QLabel(
-        QString("<b>Phiếu điều chuyển:</b> %1 &nbsp;&nbsp;|&nbsp;&nbsp; <b>Đợt kiểm kê gốc:</b> %2")
+        QString("<b>Phiếu điều chỉnh:</b> %1 &nbsp;&nbsp;|&nbsp;&nbsp; <b>Đợt kiểm kê gốc:</b> %2")
             .arg(adjCode, srcCode.empty() ? "(Không tham chiếu)" : QString::fromStdString(srcCode)),
         this
     );
@@ -1000,7 +1000,7 @@ void AdjustmentSimulationDialog::setupUI()
     t1Layout->setSpacing(8);
 
     auto* pickRow = new QHBoxLayout();
-    pickRow->addWidget(new QLabel("Chọn dòng kế hoạch điều chuyển:", tab1));
+    pickRow->addWidget(new QLabel("Chọn dòng kế hoạch điều chỉnh:", tab1));
     lineFilterCombo = new QComboBox(tab1);
     pickRow->addWidget(lineFilterCombo, 1);
     t1Layout->addLayout(pickRow);
@@ -1151,7 +1151,7 @@ void AdjustmentSimulationDialog::refreshData()
     summaryHtml += "</ul>";
 
     if (totalRemainingNeeded == 0) {
-        summaryHtml += "<p style='color: #16a34a; font-weight: bold;'>🎉 Tất cả các dòng điều chuyển trong phiếu đã được lấp đầy đủ số lượng!</p>";
+        summaryHtml += "<p style='color: #16a34a; font-weight: bold;'>🎉 Tất cả các dòng điều chỉnh trong phiếu đã được lấp đầy đủ số lượng!</p>";
         autoPickAllBtn->setEnabled(false);
     } else {
         summaryHtml += QString("<p>Tổng số lượng còn thiếu: <b style='color:#dc2626;'>%1</b> cái &nbsp;|&nbsp; Khả dụng trong kho: <b style='color:#2563eb;'>%2</b> cái.</p>")
@@ -1445,7 +1445,7 @@ void AdjustmentMovementDetailDialog::setupUI()
     auto* dHeaderRow = new QHBoxLayout();
     dHeaderRow->setContentsMargins(0, 2, 0, 0);
     dHeaderRow->setSpacing(8);
-    auto* dTitle = new QLabel("📊 1. Kế hoạch điều chuyển (Tiến độ thực tế)", this);
+    auto* dTitle = new QLabel("📊 1. Kế hoạch điều chỉnh (Tiến độ thực tế)", this);
     dTitle->setStyleSheet("font-size: 13px; font-weight: 700; color: #0f172a;");
     detailSearchEdit = new QLineEdit(this);
     detailSearchEdit->setPlaceholderText("🔍 Tìm theo Mã SP hoặc Tên sản phẩm...");
@@ -2083,7 +2083,7 @@ void AdjustmentMovementDetailDialog::onDirectSerialEntered()
     if (!db || !scanSerialEdit) return;
     bool isCompleted = (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED");
     if (isCompleted) {
-        QMessageBox::warning(this, "Đã hoàn thành", "Phiếu điều chuyển này đã hoàn thành hoặc hủy bỏ.");
+        QMessageBox::warning(this, "Đã hoàn thành", "Phiếu điều chỉnh này đã hoàn thành hoặc hủy bỏ.");
         return;
     }
 
@@ -2113,7 +2113,7 @@ void AdjustmentMovementDetailDialog::onDirectSerialEntered()
     }
 
     if (isSold) {
-        QMessageBox::warning(this, "Đã bán", QString("Linh kiện [%1] đã được đánh dấu là đã bán, không thể điều chuyển trạng thái.").arg(sn));
+        QMessageBox::warning(this, "Đã bán", QString("Linh kiện [%1] đã được đánh dấu là đã bán, không thể điều chỉnh trạng thái.").arg(sn));
         return;
     }
 
@@ -2268,7 +2268,7 @@ void AdjustmentMovementDetailDialog::onEditNoteClicked()
     if (!db || adjustId <= 0) return;
     if (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED") {
         QMessageBox::warning(this, "Phiếu đã bị khóa",
-            QString("Phiếu điều chuyển [%1] đã ở trạng thái %2. Không thể chỉnh sửa ghi chú.")
+            QString("Phiếu điều chỉnh [%1] đã ở trạng thái %2. Không thể chỉnh sửa ghi chú.")
                 .arg(adjustCode, UiLocalization::localizeStatus(adjustStatus)));
         if (editNoteBtn) editNoteBtn->setEnabled(false);
         return;
@@ -2276,7 +2276,7 @@ void AdjustmentMovementDetailDialog::onEditNoteClicked()
 
     bool ok = false;
     QString newNote = QInputDialog::getMultiLineText(
-        this, "✏️ Sửa ghi chú phiếu điều chuyển",
+        this, "✏️ Sửa ghi chú phiếu điều chỉnh",
         QString("Nhập nội dung ghi chú cho phiếu [%1]:").arg(adjustCode),
         note, &ok
     );
@@ -2338,7 +2338,7 @@ void AdjustmentMovementDetailDialog::onCancelMovement()
 {
     if (!db || adjustId <= 0) return;
     if (adjustStatus != "PENDING") {
-        QMessageBox::warning(this, "Không thể hủy", "Chỉ có thể hủy phiếu điều chỉnh khi phiếu đang ở trạng thái Chờ xử lí.");
+        QMessageBox::warning(this, "Không thể hủy", "Chỉ có thể hủy phiếu điều chỉnh khi phiếu đang ở trạng thái Chờ xử lý.");
         return;
     }
     if (!executedUnits.empty() || !stagedUnits.empty()) {
@@ -2360,7 +2360,7 @@ void AdjustmentMovementDetailDialog::onCancelMovement()
         return;
     }
 
-    QMessageBox::information(this, "Thành công", "Đã hủy phiếu điều chuyển thành công.");
+    QMessageBox::information(this, "Thành công", "Đã hủy phiếu điều chỉnh thành công.");
     adjustStatus = "CANCELLED";
     isExecuted = true;
     rebuildStatusComboOptions();
@@ -2617,9 +2617,9 @@ void AdjustmentMovementDetailDialog::onConfirmSaveUnits()
     }
 
     auto ans = QMessageBox::question(
-        this, "Xác nhận thực hiện điều chuyển",
+        this, "Xác nhận thực hiện điều chỉnh",
         QString("Bạn có chắc chắn muốn thực hiện chuyển đổi trạng thái cho <b>%1</b> linh kiện đã chọn không?\n\n"
-                "Hệ thống sẽ cập nhật trạng thái linh kiện trong CSDL và ghi nhận lịch sử trạng thái.").arg(stagedUnits.size()),
+                "Hệ thống sẽ cập nhật trạng thái linh kiện trong hệ thống và ghi nhận lịch sử trạng thái.").arg(stagedUnits.size()),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes
     );
     if (ans != QMessageBox::Yes) return;
@@ -2634,7 +2634,7 @@ void AdjustmentMovementDetailDialog::onConfirmSaveUnits()
 
     OperationResult res = user_update::executeAdjustmentMovementUnits(db, adjustId, entries);
     if (!res.success) {
-        QMessageBox::critical(this, "Lỗi thực hiện điều chuyển", QString::fromStdString(res.message));
+        QMessageBox::critical(this, "Lỗi thực hiện điều chỉnh", QString::fromStdString(res.message));
         return;
     }
 
@@ -2661,12 +2661,12 @@ void AdjustmentMovementDetailDialog::onFinalizeMovement()
 {
     if (!db || adjustId <= 0) return;
     if (adjustStatus == "COMPLETED" || adjustStatus == "CANCELLED") {
-        QMessageBox::warning(this, "Thông báo", "Phiếu điều chuyển đã ở trạng thái kết thúc, không thể thao tác.");
+        QMessageBox::warning(this, "Thông báo", "Phiếu điều chỉnh đã ở trạng thái kết thúc, không thể thao tác.");
         return;
     }
     if (!stagedUnits.empty()) {
         QMessageBox::warning(this, "Còn linh kiện chờ lưu",
-            "Bạn đang có linh kiện chờ lưu chưa được ghi nhận vào CSDL.\nVui lòng bấm 'Xác nhận thực hiện chuyển đổi' hoặc gỡ bỏ trước khi hoàn tất phiếu.");
+            "Bạn đang có linh kiện chờ lưu chưa được ghi nhận vào hệ thống.\nVui lòng bấm 'Xác nhận thực hiện chuyển đổi' hoặc gỡ bỏ trước khi hoàn tất phiếu.");
         return;
     }
 

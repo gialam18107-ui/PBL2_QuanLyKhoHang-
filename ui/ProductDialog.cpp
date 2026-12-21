@@ -355,9 +355,9 @@ void ProductDialog::createSpecPages()
 
     cpuGrid->addWidget(new QLabel("Socket CPU (*):", this), 0, 0);
     cpuGrid->addWidget(cpuSocketCombo, 0, 1);
-    cpuGrid->addWidget(new QLabel("Phân khúc (Tier *):", this), 0, 2);
+    cpuGrid->addWidget(new QLabel("Phân khúc (*):", this), 0, 2);
     cpuGrid->addWidget(cpuTierCombo, 0, 3);
-    cpuGrid->addWidget(new QLabel("Dòng CPU (Series *):", this), 1, 0);
+    cpuGrid->addWidget(new QLabel("Dòng CPU (*):", this), 1, 0);
     cpuGrid->addWidget(cpuSeriesCombo, 1, 1, 1, 3);
     specStack->addWidget(cpuPage);
 
@@ -375,9 +375,9 @@ void ProductDialog::createSpecPages()
     gpuVramCombo = new QComboBox(this);
     gpuVramCombo->setEditable(true);
 
-    gpuGrid->addWidget(new QLabel("Dòng GPU (Series *):", this), 0, 0);
+    gpuGrid->addWidget(new QLabel("Dòng GPU (*):", this), 0, 0);
     gpuGrid->addWidget(gpuSeriesCombo, 0, 1);
-    gpuGrid->addWidget(new QLabel("Hãng chip (Producer *):", this), 0, 2);
+    gpuGrid->addWidget(new QLabel("Hãng chip (*):", this), 0, 2);
     gpuGrid->addWidget(gpuProducerCombo, 0, 3);
     gpuGrid->addWidget(new QLabel("Dung lượng VRAM (GB *):", this), 1, 0);
     gpuGrid->addWidget(gpuVramCombo, 1, 1);
@@ -974,7 +974,7 @@ void ProductDialog::onSaveClicked()
         accept();
     } else {
         if (!db->beginTransaction()) {
-            QMessageBox::critical(this, "Lỗi CSDL", "Không thể khởi tạo phiên giao dịch cập nhật sản phẩm.");
+            QMessageBox::critical(this, "Lỗi hệ thống", "Không thể khởi tạo phiên lưu dữ liệu cập nhật sản phẩm.");
             return;
         }
 

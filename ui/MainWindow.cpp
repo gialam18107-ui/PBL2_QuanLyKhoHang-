@@ -169,8 +169,8 @@ void MainWindow::setupMenuBar()
         "12. Quản lý Đợt Kiểm kho",
         "   ↳ 13. Chi tiết Số lượng Kiểm kê (Toàn màn hình)",
         "   ↳ 14. Chi tiết Linh kiện Kiểm kê (Toàn màn hình)",
-        "15. Quản lý Phiếu Điều chuyển",
-        "   ↳ 16. Chi tiết Điều chuyển Trạng thái (Toàn màn hình)",
+        "15. Quản lý Phiếu Điều chỉnh",
+        "   ↳ 16. Chi tiết Điều chỉnh Trạng thái (Toàn màn hình)",
         "17. Lịch sử đổi trạng thái kinh doanh"
     };
     for (int i = 0; i < whTitles.size(); ++i) {
@@ -222,58 +222,58 @@ void MainWindow::setupMenuBar()
         });
     };
 
-    addAuxAction(auxSpecMenu, "🏷️ Hãng sản xuất (brand)", "brand");
-    addAuxAction(auxSpecMenu, "📁 Danh mục chính (category)", "category");
+    addAuxAction(auxSpecMenu, "🏷️ Hãng sản xuất", "brand");
+    addAuxAction(auxSpecMenu, "📁 Danh mục chính", "category");
     auxSpecMenu->addSeparator();
 
     auto* cpuSpecSub = auxSpecMenu->addMenu("⚡ Thông số CPU");
-    addAuxAction(cpuSpecSub, "Socket CPU (cpu_socket)", "cpu_socket");
-    addAuxAction(cpuSpecSub, "Phân khúc CPU (cpu_tier)", "cpu_tier");
-    addAuxAction(cpuSpecSub, "Dòng CPU (cpu_series)", "cpu_series");
+    addAuxAction(cpuSpecSub, "Socket CPU", "cpu_socket");
+    addAuxAction(cpuSpecSub, "Phân khúc CPU", "cpu_tier");
+    addAuxAction(cpuSpecSub, "Dòng CPU", "cpu_series");
 
     auto* gpuSpecSub = auxSpecMenu->addMenu("🎮 Thông số GPU");
-    addAuxAction(gpuSpecSub, "Dòng GPU (gpu_series)", "gpu_series");
-    addAuxAction(gpuSpecSub, "Hãng chip GPU (gpu_producer)", "gpu_producer");
-    addAuxAction(gpuSpecSub, "Dung lượng VRAM (gpu_vram)", "gpu_vram");
+    addAuxAction(gpuSpecSub, "Dòng GPU", "gpu_series");
+    addAuxAction(gpuSpecSub, "Hãng chip GPU", "gpu_producer");
+    addAuxAction(gpuSpecSub, "Dung lượng VRAM", "gpu_vram");
 
     auto* mbSpecSub = auxSpecMenu->addMenu("🖲️ Thông số Mainboard");
-    addAuxAction(mbSpecSub, "Hỗ trợ CPU (mainboard_cpu_support)", "mainboard_cpu_support");
-    addAuxAction(mbSpecSub, "Socket (mainboard_socket)", "mainboard_socket");
-    addAuxAction(mbSpecSub, "Kích cỡ bo mạch (mainboard_size)", "mainboard_size");
-    addAuxAction(mbSpecSub, "Chipset (mainboard_chipset)", "mainboard_chipset");
-    addAuxAction(mbSpecSub, "Chuẩn RAM hỗ trợ (mainboard_ram_support)", "mainboard_ram_support");
+    addAuxAction(mbSpecSub, "Hỗ trợ CPU", "mainboard_cpu_support");
+    addAuxAction(mbSpecSub, "Socket", "mainboard_socket");
+    addAuxAction(mbSpecSub, "Kích cỡ bo mạch", "mainboard_size");
+    addAuxAction(mbSpecSub, "Chipset", "mainboard_chipset");
+    addAuxAction(mbSpecSub, "Chuẩn RAM hỗ trợ", "mainboard_ram_support");
 
     auto* ramSpecSub = auxSpecMenu->addMenu("💾 Thông số RAM");
-    addAuxAction(ramSpecSub, "Thế hệ RAM (ram_generation)", "ram_generation");
-    addAuxAction(ramSpecSub, "Dung lượng RAM (ram_capacity)", "ram_capacity");
-    addAuxAction(ramSpecSub, "Tốc độ Bus (ram_bus)", "ram_bus");
+    addAuxAction(ramSpecSub, "Thế hệ RAM", "ram_generation");
+    addAuxAction(ramSpecSub, "Dung lượng RAM", "ram_capacity");
+    addAuxAction(ramSpecSub, "Tốc độ Bus", "ram_bus");
 
     auto* ssdSpecSub = auxSpecMenu->addMenu("💿 Thông số SSD");
-    addAuxAction(ssdSpecSub, "Loại kết nối SSD (ssd_type)", "ssd_type");
-    addAuxAction(ssdSpecSub, "Thế hệ giao tiếp (ssd_gen)", "ssd_gen");
-    addAuxAction(ssdSpecSub, "Dung lượng SSD (ssd_capacity)", "ssd_capacity");
+    addAuxAction(ssdSpecSub, "Loại kết nối SSD", "ssd_type");
+    addAuxAction(ssdSpecSub, "Thế hệ giao tiếp", "ssd_gen");
+    addAuxAction(ssdSpecSub, "Dung lượng SSD", "ssd_capacity");
 
     auto* psuSpecSub = auxSpecMenu->addMenu("🔌 Thông số PSU");
-    addAuxAction(psuSpecSub, "Chuẩn hiệu suất (psu_quality)", "psu_quality");
-    addAuxAction(psuSpecSub, "Công suất nguồn (psu_capacity)", "psu_capacity");
-    addAuxAction(psuSpecSub, "Kích cỡ nguồn (psu_size)", "psu_size");
+    addAuxAction(psuSpecSub, "Chuẩn hiệu suất", "psu_quality");
+    addAuxAction(psuSpecSub, "Công suất nguồn", "psu_capacity");
+    addAuxAction(psuSpecSub, "Kích cỡ nguồn", "psu_size");
 
     auto* coolSpecSub = auxSpecMenu->addMenu("❄️ Thông số Cooling");
-    addAuxAction(coolSpecSub, "Loại tản nhiệt (cooling_type)", "cooling_type");
+    addAuxAction(coolSpecSub, "Loại tản nhiệt", "cooling_type");
 
     auto* caseSpecSub = auxSpecMenu->addMenu("🖥️ Thông số Case");
-    addAuxAction(caseSpecSub, "Kích cỡ vỏ case (case_size)", "case_size");
+    addAuxAction(caseSpecSub, "Kích cỡ vỏ case", "case_size");
 
     auxSpecMenu->addSeparator();
 
     auto* statusSpecSub = auxSpecMenu->addMenu("📑 Trạng thái && Phân loại kho");
-    addAuxAction(statusSpecSub, "Loại đơn nhập (inbound_type)", "inbound_type");
-    addAuxAction(statusSpecSub, "Trạng thái đơn nhập (inbound_status)", "inbound_status");
-    addAuxAction(statusSpecSub, "Trạng thái đợt nhận (delivery_status)", "delivery_status");
-    addAuxAction(statusSpecSub, "Loại đơn xuất (outbound_type)", "outbound_type");
-    addAuxAction(statusSpecSub, "Trạng thái đơn xuất (outbound_status)", "outbound_status");
-    addAuxAction(statusSpecSub, "Trạng thái xuất kiện (shipment_status)", "shipment_status");
-    addAuxAction(statusSpecSub, "Trạng thái linh kiện (unit_status)", "unit_status");
+    addAuxAction(statusSpecSub, "Loại đơn nhập", "inbound_type");
+    addAuxAction(statusSpecSub, "Trạng thái đơn nhập", "inbound_status");
+    addAuxAction(statusSpecSub, "Trạng thái đợt nhận", "delivery_status");
+    addAuxAction(statusSpecSub, "Loại đơn xuất", "outbound_type");
+    addAuxAction(statusSpecSub, "Trạng thái đơn xuất", "outbound_status");
+    addAuxAction(statusSpecSub, "Trạng thái đợt xuất", "shipment_status");
+    addAuxAction(statusSpecSub, "Trạng thái linh kiện", "unit_status");
 
     // 5. Menu Báo cáo (Section 9: Báo cáo xuất - nhập - tồn định kỳ)
     reportMenu = mBar->addMenu("📊 Báo cáo");
@@ -281,12 +281,12 @@ void MainWindow::setupMenuBar()
 
     // 6. Menu Hệ thống (Lưu / Nạp CSDL CSV)
     auto* sysMenu = mBar->addMenu("💾 Hệ thống");
-    auto* actSaveCsv = sysMenu->addAction("💾 Lưu thay đổi ra CSV (Ctrl+S)");
+    auto* actSaveCsv = sysMenu->addAction("💾 Lưu dữ liệu (Ctrl+S)");
     actSaveCsv->setShortcut(QKeySequence::Save);
     connect(actSaveCsv, &QAction::triggered, [this]() {
         saveDatabase(true);
     });
-    auto* actReloadCsv = sysMenu->addAction("🔄 Nạp lại CSDL từ thư mục data/");
+    auto* actReloadCsv = sysMenu->addAction("🔄 Nạp lại dữ liệu");
     connect(actReloadCsv, &QAction::triggered, [this]() {
         reloadDatabase();
     });
@@ -319,7 +319,7 @@ void MainWindow::setupUI()
     // Status bar
     auto* sBar = statusBar();
     sBar->setStyleSheet("QStatusBar { background-color: #ffffff; border-top: 1px solid #e2e8f0; color: #64748b; font-size: 12px; }");
-    statusLabel = new QLabel("Cơ sở dữ liệu sẵn sàng", this);
+    statusLabel = new QLabel("Hệ thống sẵn sàng", this);
     sBar->addWidget(statusLabel);
 }
 
@@ -334,13 +334,13 @@ void MainWindow::setActiveNavButton(QPushButton* activeBtn)
         if (b == activeBtn) {
             b->setStyleSheet(
                 "QPushButton {"
-                "  background-color: #2563eb; color: #ffffff; font-weight: bold; font-size: 13px; border-radius: 5px; padding: 6px 14px; border: none;"
+                "  background-color: #2563eb; color: #ffffff; font-weight: bold; font-size: 13px; border-radius: 5px; padding: 6px 10px; border: none;"
                 "} QPushButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; }"
             );
         } else {
             b->setStyleSheet(
                 "QPushButton {"
-                "  background-color: transparent; color: #cbd5e1; font-weight: 500; font-size: 13px; border-radius: 5px; padding: 6px 12px; border: 1px solid transparent;"
+                "  background-color: transparent; color: #cbd5e1; font-weight: 500; font-size: 13px; border-radius: 5px; padding: 6px 9px; border: 1px solid transparent;"
                 "} QPushButton:hover { background-color: #1e293b; color: #ffffff; }"
                 "QPushButton::menu-indicator { subcontrol-origin: padding; subcontrol-position: right center; }"
             );
@@ -353,11 +353,11 @@ void MainWindow::setupTopNavBar()
     topNavBar = new QWidget(this);
     topNavBar->setStyleSheet("background-color: #0f172a; border-bottom: 1px solid #1e293b;");
     auto* navLayout = new QHBoxLayout(topNavBar);
-    navLayout->setContentsMargins(12, 6, 12, 6);
-    navLayout->setSpacing(6);
+    navLayout->setContentsMargins(10, 6, 10, 6);
+    navLayout->setSpacing(4);
 
     auto* brandLabel = new QLabel("🏢 KHO HÀNG", topNavBar);
-    brandLabel->setStyleSheet("font-size: 14px; font-weight: bold; color: #38bdf8; padding-right: 8px;");
+    brandLabel->setStyleSheet("font-size: 14px; font-weight: bold; color: #38bdf8; padding-right: 4px;");
     navLayout->addWidget(brandLabel);
 
     navWarehouseBtn = new QPushButton("📦 Tồn kho", topNavBar);
@@ -453,21 +453,21 @@ void MainWindow::setupTopNavBar()
     navLayout->addStretch(1);
 
     // Quick DB Buttons on the right
-    saveDbBtn = new QPushButton("💾 Lưu CSV", topNavBar);
+    saveDbBtn = new QPushButton("💾 Lưu dữ liệu", topNavBar);
     saveDbBtn->setCursor(Qt::PointingHandCursor);
     saveDbBtn->setStyleSheet(
         "QPushButton {"
-        "  background-color: #059669; color: #ffffff; border: none; border-radius: 4px; padding: 6px 12px; font-weight: 600; font-size: 12px;"
+        "  background-color: #059669; color: #ffffff; border: none; border-radius: 4px; padding: 6px 10px; font-weight: 600; font-size: 12px;"
         "} QPushButton:hover { background-color: #047857; }"
     );
     connect(saveDbBtn, &QPushButton::clicked, [this]() { saveDatabase(true); });
     navLayout->addWidget(saveDbBtn);
 
-    reloadDbBtn = new QPushButton("🔄 Nạp lại", topNavBar);
+    reloadDbBtn = new QPushButton("🔄 Nạp lại dữ liệu", topNavBar);
     reloadDbBtn->setCursor(Qt::PointingHandCursor);
     reloadDbBtn->setStyleSheet(
         "QPushButton {"
-        "  background-color: #1e293b; color: #38bdf8; border: 1px solid #334155; border-radius: 4px; padding: 6px 12px; font-weight: 500; font-size: 12px;"
+        "  background-color: #1e293b; color: #38bdf8; border: 1px solid #334155; border-radius: 4px; padding: 6px 10px; font-weight: 500; font-size: 12px;"
         "} QPushButton:hover { background-color: #334155; }"
     );
     connect(reloadDbBtn, &QPushButton::clicked, [this]() { reloadDatabase(); });
@@ -763,7 +763,7 @@ void MainWindow::setupPages()
     inboundTxnWidget = new TransactionHubWidget(
         HubType::INBOUND, db,
         "Quản lý đơn nhập kho",
-        "Khung hiển thị đối chiếu Kế hoạch đặt hàng và Tiến độ thực tế các đợt giao nhận (Format A)",
+        "Khung hiển thị đối chiếu kế hoạch đặt hàng và tiến độ thực tế các đợt nhận hàng",
         this
     );
     inboundTxnWidget->setMasterColumns(
@@ -832,7 +832,7 @@ void MainWindow::setupPages()
     // ========================================================
     deliveryWidget = new QueryTableWidget(
         "Đợt nhận hàng",
-        "Danh sách các đợt giao nhận hàng thực tế từ đối tác vào kho",
+        "Danh sách các đợt nhận hàng thực tế từ đối tác vào kho",
         this
     );
     deliveryWidget->setColumns(
@@ -870,7 +870,7 @@ void MainWindow::setupPages()
     // ========================================================
     deliveryDetailWidget = new QueryTableWidget(
         "Chi tiết nhận hàng",
-        "Chi tiết các mặt hàng và số lượng thực nhận qua từng đợt giao nhận hàng",
+        "Chi tiết các mặt hàng và số lượng thực nhận qua từng đợt nhận hàng",
         this
     );
     deliveryDetailWidget->setColumns(
@@ -1319,7 +1319,7 @@ void MainWindow::setupPages()
     // 15. ADJUSTMENT_MOVEMENT_QUERY
     // ========================================================
     adjustmentMovementWidget = new QueryTableWidget(
-        "Quản lý phiếu điều chuyển",
+        "Quản lý phiếu điều chỉnh",
         "Điều chỉnh trạng thái tồn kho giữa Khả dụng, Bảo hành và Lỗi/hỏng",
         this
     );
@@ -1347,14 +1347,14 @@ void MainWindow::setupPages()
         [this](const Record* sel, QLabel* banner, QTableWidget* table) {
             if (!banner || !table) return;
             if (!sel || !db) {
-                banner->setText("📦 Chọn một phiếu điều chuyển ở trên để xem chi tiết danh mục mặt hàng điều chuyển...");
+                banner->setText("📦 Chọn một phiếu điều chỉnh ở trên để xem chi tiết danh mục mặt hàng...");
                 table->setRowCount(0);
                 return;
             }
             int adjId = sel->has("adjust_id") && std::holds_alternative<int>(sel->get("adjust_id")) ? std::get<int>(sel->get("adjust_id")) : 0;
             QString adjCode = sel->has("adjust_code") && std::holds_alternative<std::string>(sel->get("adjust_code"))
                             ? QString::fromStdString(std::get<std::string>(sel->get("adjust_code"))) : "";
-            banner->setText(QString("📦 Chi tiết các mặt hàng điều chuyển của phiếu: <b>%1</b> (ID: %2)").arg(adjCode).arg(adjId));
+            banner->setText(QString("📦 Chi tiết các mặt hàng điều chỉnh của phiếu: <b>%1</b>").arg(adjCode));
 
             Vector<Record> results;
             user_query::adjust_movement_detail_query(db, adjId, results);
@@ -1403,8 +1403,8 @@ void MainWindow::setupPages()
     // 16. ADJUST_MOVEMENT_DETAIL_QUERY
     // ========================================================
     adjustMovementDetailWidget = new QueryTableWidget(
-        "Chi tiết điều chuyển trạng thái",
-        "Chi tiết số lượng và trạng thái nguồn / đích của các sản phẩm được điều chuyển",
+        "Chi tiết điều chỉnh trạng thái",
+        "Chi tiết số lượng và trạng thái nguồn / đích của các sản phẩm được điều chỉnh",
         this
     );
     adjustMovementDetailWidget->setColumns(
@@ -1474,11 +1474,11 @@ void MainWindow::setupPages()
     // ========================================================
     cpuWidget = new QueryTableWidget(
         "Bộ vi xử lý CPU",
-        "Bảng danh mục Bộ vi xử lý (CPU) kèm socket, tier, series và trạng thái bán (Tách biệt khỏi kho hàng)",
+        "Bảng danh mục Bộ vi xử lý (CPU) kèm socket, phân khúc, dòng CPU và trạng thái kinh doanh (Tách biệt khỏi kho hàng)",
         this
     );
     cpuWidget->setColumns(
-        {"Mã sản phẩm", "Tên sản phẩm", "Socket CPU", "Phân khúc (Tier)", "Dòng CPU (Series)", "Trạng thái"},
+        {"Mã sản phẩm", "Tên sản phẩm", "Socket CPU", "Phân khúc", "Dòng CPU", "Trạng thái"},
         {"product.product_code", "product.product_name", "cpu.socket", "cpu.tier", "cpu.series", "product.is_sold"}
     );
     cpuWidget->setRefreshCallback([this]() { refreshQuery(17); });
@@ -1499,11 +1499,11 @@ void MainWindow::setupPages()
     // ========================================================
     gpuWidget = new QueryTableWidget(
         "Card màn hình GPU",
-        "Bảng danh mục Card màn hình (GPU) kèm series, hãng chip, vram và trạng thái bán (Tách biệt khỏi kho hàng)",
+        "Bảng danh mục Card màn hình (GPU) kèm dòng GPU, hãng chip, VRAM và trạng thái kinh doanh (Tách biệt khỏi kho hàng)",
         this
     );
     gpuWidget->setColumns(
-        {"Mã sản phẩm", "Tên sản phẩm", "Dòng GPU (Series)", "Hãng chip (Producer)", "VRAM (GB)", "Trạng thái"},
+        {"Mã sản phẩm", "Tên sản phẩm", "Dòng GPU", "Hãng chip", "VRAM (GB)", "Trạng thái"},
         {"product.product_code", "product.product_name", "gpu.series", "gpu.producer", "gpu.vram", "product.is_sold"}
     );
     gpuWidget->setRefreshCallback([this]() { refreshQuery(18); });
@@ -1532,11 +1532,11 @@ void MainWindow::setupPages()
     // ========================================================
     mainboardWidget = new QueryTableWidget(
         "Bo mạch chủ Mainboard",
-        "Bảng danh mục Bo mạch chủ kèm hỗ trợ CPU, socket, kích cỡ, chipset, RAM và trạng thái bán (Tách biệt khỏi kho hàng)",
+        "Bảng danh mục Bo mạch chủ kèm hỗ trợ CPU, socket, kích cỡ, chipset, RAM và trạng thái kinh doanh (Tách biệt khỏi kho hàng)",
         this
     );
     mainboardWidget->setColumns(
-        {"Mã sản phẩm", "Tên sản phẩm", "Hỗ trợ CPU", "Socket", "Kích cỡ (Size)", "Chipset", "Chuẩn RAM", "Trạng thái"},
+        {"Mã sản phẩm", "Tên sản phẩm", "Hỗ trợ CPU", "Socket", "Kích cỡ", "Chipset", "Chuẩn RAM", "Trạng thái"},
         {"product.product_code", "product.product_name", "mainboard.cpu_support", "mainboard.socket", "mainboard.size", "mainboard.chipset", "mainboard.ram_support", "product.is_sold"}
     );
     mainboardWidget->setRefreshCallback([this]() { refreshQuery(19); });
@@ -1722,37 +1722,37 @@ void MainWindow::setupPages()
     );
 
     // Thêm các bảng thông số phụ và master
-    auxSpecTableCombo->addItem("🏷️ Hãng sản xuất (brand)", "brand");
-    auxSpecTableCombo->addItem("📁 Danh mục chính (category)", "category");
-    auxSpecTableCombo->addItem("⚡ CPU - Socket (cpu_socket)", "cpu_socket");
-    auxSpecTableCombo->addItem("⚡ CPU - Phân khúc (cpu_tier)", "cpu_tier");
-    auxSpecTableCombo->addItem("⚡ CPU - Dòng (cpu_series)", "cpu_series");
-    auxSpecTableCombo->addItem("🎮 GPU - Dòng (gpu_series)", "gpu_series");
-    auxSpecTableCombo->addItem("🎮 GPU - Hãng chip (gpu_producer)", "gpu_producer");
-    auxSpecTableCombo->addItem("🎮 GPU - VRAM (gpu_vram)", "gpu_vram");
-    auxSpecTableCombo->addItem("🖲️ Mainboard - Hỗ trợ CPU (mainboard_cpu_support)", "mainboard_cpu_support");
-    auxSpecTableCombo->addItem("🖲️ Mainboard - Socket (mainboard_socket)", "mainboard_socket");
-    auxSpecTableCombo->addItem("🖲️ Mainboard - Kích cỡ (mainboard_size)", "mainboard_size");
-    auxSpecTableCombo->addItem("🖲️ Mainboard - Chipset (mainboard_chipset)", "mainboard_chipset");
-    auxSpecTableCombo->addItem("🖲️ Mainboard - Chuẩn RAM (mainboard_ram_support)", "mainboard_ram_support");
-    auxSpecTableCombo->addItem("💾 RAM - Thế hệ (ram_generation)", "ram_generation");
-    auxSpecTableCombo->addItem("💾 RAM - Dung lượng (ram_capacity)", "ram_capacity");
-    auxSpecTableCombo->addItem("💾 RAM - Tốc độ Bus (ram_bus)", "ram_bus");
-    auxSpecTableCombo->addItem("💿 SSD - Loại (ssd_type)", "ssd_type");
-    auxSpecTableCombo->addItem("💿 SSD - Giao tiếp (ssd_gen)", "ssd_gen");
-    auxSpecTableCombo->addItem("💿 SSD - Dung lượng (ssd_capacity)", "ssd_capacity");
-    auxSpecTableCombo->addItem("🔌 PSU - Chuẩn hiệu suất (psu_quality)", "psu_quality");
-    auxSpecTableCombo->addItem("🔌 PSU - Công suất (psu_capacity)", "psu_capacity");
-    auxSpecTableCombo->addItem("🔌 PSU - Kích cỡ (psu_size)", "psu_size");
-    auxSpecTableCombo->addItem("❄️ Cooling - Loại tản nhiệt (cooling_type)", "cooling_type");
-    auxSpecTableCombo->addItem("🖥️ Case - Kích cỡ vỏ (case_size)", "case_size");
-    auxSpecTableCombo->addItem("📑 Đơn nhập - Loại (inbound_type)", "inbound_type");
-    auxSpecTableCombo->addItem("📑 Đơn nhập - Trạng thái (inbound_status)", "inbound_status");
-    auxSpecTableCombo->addItem("📑 Đợt nhận - Trạng thái (delivery_status)", "delivery_status");
-    auxSpecTableCombo->addItem("📑 Đơn xuất - Loại (outbound_type)", "outbound_type");
-    auxSpecTableCombo->addItem("📑 Đơn xuất - Trạng thái (outbound_status)", "outbound_status");
-    auxSpecTableCombo->addItem("📑 Xuất kiện - Trạng thái (shipment_status)", "shipment_status");
-    auxSpecTableCombo->addItem("📑 Linh kiện - Trạng thái (unit_status)", "unit_status");
+    auxSpecTableCombo->addItem("🏷️ Hãng sản xuất", "brand");
+    auxSpecTableCombo->addItem("📁 Danh mục chính", "category");
+    auxSpecTableCombo->addItem("⚡ CPU - Socket", "cpu_socket");
+    auxSpecTableCombo->addItem("⚡ CPU - Phân khúc", "cpu_tier");
+    auxSpecTableCombo->addItem("⚡ CPU - Dòng CPU", "cpu_series");
+    auxSpecTableCombo->addItem("🎮 GPU - Dòng GPU", "gpu_series");
+    auxSpecTableCombo->addItem("🎮 GPU - Hãng chip", "gpu_producer");
+    auxSpecTableCombo->addItem("🎮 GPU - VRAM", "gpu_vram");
+    auxSpecTableCombo->addItem("🖲️ Mainboard - Hỗ trợ CPU", "mainboard_cpu_support");
+    auxSpecTableCombo->addItem("🖲️ Mainboard - Socket", "mainboard_socket");
+    auxSpecTableCombo->addItem("🖲️ Mainboard - Kích cỡ", "mainboard_size");
+    auxSpecTableCombo->addItem("🖲️ Mainboard - Chipset", "mainboard_chipset");
+    auxSpecTableCombo->addItem("🖲️ Mainboard - Chuẩn RAM", "mainboard_ram_support");
+    auxSpecTableCombo->addItem("💾 RAM - Thế hệ", "ram_generation");
+    auxSpecTableCombo->addItem("💾 RAM - Dung lượng", "ram_capacity");
+    auxSpecTableCombo->addItem("💾 RAM - Tốc độ Bus", "ram_bus");
+    auxSpecTableCombo->addItem("💿 SSD - Loại kết nối", "ssd_type");
+    auxSpecTableCombo->addItem("💿 SSD - Giao tiếp", "ssd_gen");
+    auxSpecTableCombo->addItem("💿 SSD - Dung lượng", "ssd_capacity");
+    auxSpecTableCombo->addItem("🔌 PSU - Chuẩn hiệu suất", "psu_quality");
+    auxSpecTableCombo->addItem("🔌 PSU - Công suất", "psu_capacity");
+    auxSpecTableCombo->addItem("🔌 PSU - Kích cỡ", "psu_size");
+    auxSpecTableCombo->addItem("❄️ Cooling - Loại tản nhiệt", "cooling_type");
+    auxSpecTableCombo->addItem("🖥️ Case - Kích cỡ vỏ", "case_size");
+    auxSpecTableCombo->addItem("📑 Đơn nhập - Loại đơn", "inbound_type");
+    auxSpecTableCombo->addItem("📑 Đơn nhập - Trạng thái", "inbound_status");
+    auxSpecTableCombo->addItem("📑 Đợt nhận - Trạng thái", "delivery_status");
+    auxSpecTableCombo->addItem("📑 Đơn xuất - Loại đơn", "outbound_type");
+    auxSpecTableCombo->addItem("📑 Đơn xuất - Trạng thái", "outbound_status");
+    auxSpecTableCombo->addItem("📑 Đợt xuất - Trạng thái", "shipment_status");
+    auxSpecTableCombo->addItem("📑 Linh kiện - Trạng thái", "unit_status");
 
     auxSpecWidget->addExtraControl(auxSpecTableCombo);
 
@@ -1882,45 +1882,46 @@ void MainWindow::loadAuxSpecData(const QString& tableName)
 
     if (tbl == "brand") {
         auxSpecWidget->setColumns(
-            {"Tên Thương hiệu", "Mã viết tắt (Code)"},
+            {"Tên thương hiệu", "Mã viết tắt"},
             {"brand.brand", "brand.code"}
         );
         auxSpecWidget->setFilterColumns({
-            {"Tên Thương hiệu (brand)", "brand", FilterType::EXACT_TEXT, {}},
-            {"Mã viết tắt (code)", "code", FilterType::EXACT_TEXT, {}}
+            {"Tên thương hiệu", "brand", FilterType::EXACT_TEXT, {}},
+            {"Mã viết tắt", "code", FilterType::EXACT_TEXT, {}}
         });
     } else if (tbl == "category") {
         auxSpecWidget->setColumns(
-            {"Tên Danh mục", "Mã viết tắt (Code)"},
+            {"Tên danh mục", "Mã viết tắt"},
             {"category.category_name", "category.code"}
         );
         auxSpecWidget->setFilterColumns({
-            {"Tên Danh mục (category_name)", "category_name", FilterType::EXACT_TEXT, {}},
-            {"Mã viết tắt (code)", "code", FilterType::EXACT_TEXT, {}}
+            {"Tên danh mục", "category_name", FilterType::EXACT_TEXT, {}},
+            {"Mã viết tắt", "code", FilterType::EXACT_TEXT, {}}
         });
     } else if (tbl == "inbound_type" || tbl == "outbound_type") {
+        QString label = (tbl == "inbound_type") ? "Loại đơn nhập" : "Loại đơn xuất";
         auxSpecWidget->setColumns(
-            {"Loại giao dịch (" + tableName + ")"},
+            {label},
             {tbl + ".type"}
         );
         auxSpecWidget->setFilterColumns({
-            {"Loại giao dịch (type)", "type", FilterType::EXACT_TEXT, {}}
+            {label, "type", FilterType::EXACT_TEXT, {}}
         });
     } else if (tbl == "inbound_status" || tbl == "delivery_status" || tbl == "outbound_status" || tbl == "shipment_status" || tbl == "unit_status") {
         auxSpecWidget->setColumns(
-            {"Trạng thái (" + tableName + ")"},
+            {"Trạng thái"},
             {tbl + ".status"}
         );
         auxSpecWidget->setFilterColumns({
-            {"Trạng thái (status)", "status", FilterType::EXACT_TEXT, {}}
+            {"Trạng thái", "status", FilterType::EXACT_TEXT, {}}
         });
     } else {
         auxSpecWidget->setColumns(
-            {"Giá trị thông số (" + tableName + ")"},
+            {"Giá trị thông số"},
             {tbl + ".spec"}
         );
         auxSpecWidget->setFilterColumns({
-            {"Giá trị thông số (spec)", "spec", FilterType::EXACT_TEXT, {}}
+            {"Giá trị thông số", "spec", FilterType::EXACT_TEXT, {}}
         });
     }
 
@@ -2150,7 +2151,7 @@ void MainWindow::refreshQuery(int index)
 
     qint64 elapsedMs = timer.elapsed();
     statusLabel->setText(
-        QString("%1 hoàn thành: %2 bản ghi (%3 ms) | CSDL: %4 bảng")
+        QString("%1 hoàn thành: %2 bản ghi (%3 ms) | %4 bảng")
             .arg(queryDomain)
             .arg(results.size())
             .arg(elapsedMs)
@@ -2541,7 +2542,7 @@ void MainWindow::reloadDatabase()
     if (hasUnsavedChanges) {
         auto reply = QMessageBox::question(
             this,
-            "Xác nhận nạp lại CSDL",
+            "Xác nhận nạp lại dữ liệu",
             "Hiện có thay đổi dữ liệu trong bộ nhớ chưa được lưu ra CSV.\n"
             "Nạp lại từ thư mục data/ sẽ hủy bỏ các thay đổi chưa lưu. Bạn có chắc chắn muốn tiếp tục?",
             QMessageBox::Yes | QMessageBox::No,
@@ -2555,7 +2556,7 @@ void MainWindow::reloadDatabase()
     qint64 elapsedMs = timer.elapsed();
 
     hasUnsavedChanges = false;
-    if (saveDbBtn) saveDbBtn->setText("💾 Lưu dữ liệu ra CSV");
+    if (saveDbBtn) saveDbBtn->setText("💾 Lưu dữ liệu");
 
     // Làm mới danh sách lựa chọn lọc của các bảng danh mục sản phẩm
     updateCategoryFilterOptions();
@@ -2568,15 +2569,15 @@ void MainWindow::reloadDatabase()
         reportTable->setRowCount(0);
     }
     if (reportSummaryLabel) {
-        reportSummaryLabel->setText("Trạng thái: Dữ liệu cơ sở dữ liệu đã thay đổi. Vui lòng chọn Tháng, Năm và bấm 'Xem báo cáo'.");
+        reportSummaryLabel->setText("Trạng thái: Dữ liệu hệ thống đã thay đổi. Vui lòng chọn Tháng, Năm và bấm 'Xem báo cáo'.");
     }
 
     if (ok) {
-        statusLabel->setText(QString("Đã nạp lại CSDL thành công (%1 ms)").arg(elapsedMs));
-        QMessageBox::information(this, "Thông báo", QString("Đã nạp lại CSDL thành công từ thư mục data/ (%1 ms)!").arg(elapsedMs));
+        statusLabel->setText(QString("Đã nạp lại dữ liệu thành công (%1 ms)").arg(elapsedMs));
+        QMessageBox::information(this, "Thông báo", QString("Đã nạp lại dữ liệu thành công từ thư mục data/ (%1 ms)!").arg(elapsedMs));
         refreshQuery(stackedWidget->currentIndex());
     } else {
-        QMessageBox::warning(this, "Cảnh báo", "Đã nạp một phần dữ liệu CSDL từ data/. Vui lòng kiểm tra lại cấu trúc.");
+        QMessageBox::warning(this, "Cảnh báo", "Đã nạp một phần dữ liệu từ thư mục data/. Vui lòng kiểm tra lại tệp tin.");
         refreshQuery(stackedWidget->currentIndex());
     }
 }
@@ -2597,11 +2598,11 @@ bool MainWindow::saveDatabase(bool showSuccessPopup)
 
     if (ok) {
         hasUnsavedChanges = false;
-        if (saveDbBtn) saveDbBtn->setText("💾 Lưu dữ liệu ra CSV");
-        statusLabel->setText(QString("✅ Đã ghi toàn bộ dữ liệu CSDL ra thư mục data/ thành công (%1 ms)").arg(elapsedMs));
+        if (saveDbBtn) saveDbBtn->setText("💾 Lưu dữ liệu");
+        statusLabel->setText(QString("✅ Đã lưu toàn bộ dữ liệu ra thư mục data/ thành công (%1 ms)").arg(elapsedMs));
         if (showSuccessPopup) {
-            QMessageBox::information(this, "Lưu CSDL thành công",
-                QString("Đã lưu toàn bộ các bảng dữ liệu và thông số danh mục ra thư mục data/ (%1 ms)!").arg(elapsedMs));
+            QMessageBox::information(this, "Lưu dữ liệu thành công",
+                QString("Đã lưu toàn bộ dữ liệu ra thư mục data/ (%1 ms)!").arg(elapsedMs));
         }
         return true;
     }
@@ -2646,7 +2647,7 @@ void MainWindow::notifyDataChanged(const QString& summary)
 {
     hasUnsavedChanges = true;
     if (saveDbBtn) {
-        saveDbBtn->setText("💾 Lưu dữ liệu ra CSV *");
+        saveDbBtn->setText("💾 Lưu dữ liệu *");
     }
 
     // Rule 6.2 & Rule 9.6: Invalidate Periodic Inventory Report cache immediately on any CRUD mutation
@@ -2657,7 +2658,7 @@ void MainWindow::notifyDataChanged(const QString& summary)
         reportTable->setRowCount(0);
     }
     if (reportSummaryLabel) {
-        reportSummaryLabel->setText("Trạng thái: Dữ liệu CSDL vừa được cập nhật. Vui lòng chọn Tháng, Năm và bấm 'Xem báo cáo' để tính toán lại.");
+        reportSummaryLabel->setText("Trạng thái: Dữ liệu vừa được cập nhật. Vui lòng chọn Tháng, Năm và bấm 'Xem báo cáo' để tính toán lại.");
     }
 
     updateCategoryFilterOptions();
@@ -2672,7 +2673,7 @@ void MainWindow::markDirty(const QString& summary)
 {
     hasUnsavedChanges = true;
     if (saveDbBtn) {
-        saveDbBtn->setText("💾 Lưu dữ liệu ra CSV *");
+        saveDbBtn->setText("💾 Lưu dữ liệu *");
     }
 
     reportDataCached = false;
@@ -2682,7 +2683,7 @@ void MainWindow::markDirty(const QString& summary)
         reportTable->setRowCount(0);
     }
     if (reportSummaryLabel) {
-        reportSummaryLabel->setText("Trạng thái: Dữ liệu CSDL vừa được cập nhật. Vui lòng chọn Tháng, Năm và bấm 'Xem báo cáo' để tính toán lại.");
+        reportSummaryLabel->setText("Trạng thái: Dữ liệu vừa được cập nhật. Vui lòng chọn Tháng, Năm và bấm 'Xem báo cáo' để tính toán lại.");
     }
 
     if (!summary.isEmpty()) {
@@ -2903,7 +2904,7 @@ void MainWindow::setupCrudWiring()
             [this]() {
                 AdjustmentMovementCreateDialog dlg(db, this);
                 if (dlg.exec() == QDialog::Accepted) {
-                    notifyDataChanged("Đã tạo mới phiếu điều chuyển: " + dlg.getCreatedAdjustCode());
+                    notifyDataChanged("Đã tạo mới phiếu điều chỉnh: " + dlg.getCreatedAdjustCode());
                 }
             },
             [this](const Record& rec) {
@@ -2912,27 +2913,29 @@ void MainWindow::setupCrudWiring()
                 AdjustmentMovementDetailDialog dlg(db, adjId, this);
                 dlg.exec();
                 if (dlg.wasExecuted()) {
-                    notifyDataChanged("Đã thực hiện điều chuyển trạng thái linh kiện");
+                    notifyDataChanged("Đã thực hiện điều chỉnh trạng thái linh kiện");
                 }
             },
             nullptr,
-            "➕ Tạo phiếu điều chuyển",
+            "➕ Tạo phiếu điều chỉnh",
             "🔍 Xem chi tiết && Thực hiện",
             ""
         );
         adjustmentMovementWidget->setExtraAction("❌ Hủy phiếu", [this](const Record& rec) {
             int adjId = rec.has("adjust_id") && holds_alternative<int>(rec.get("adjust_id")) ? get<int>(rec.get("adjust_id")) : 0;
             if (adjId <= 0 || !db) return;
+            QString adjCode = rec.has("adjust_code") && holds_alternative<std::string>(rec.get("adjust_code"))
+                            ? QString::fromStdString(get<std::string>(rec.get("adjust_code"))) : "";
             std::string st = rec.has("status") && holds_alternative<std::string>(rec.get("status")) ? get<std::string>(rec.get("status")) : "";
             if (st != "PENDING") {
                 QMessageBox::warning(this, "Không thể hủy",
-                    QString("Chỉ có thể hủy phiếu điều chuyển khi phiếu đang ở trạng thái %1 (hiện tại: %2).")
+                    QString("Chỉ có thể hủy phiếu điều chỉnh khi phiếu đang ở trạng thái %1 (hiện tại: %2).")
                         .arg(UiLocalization::localizeStatus("PENDING"), UiLocalization::localizeStatus(QString::fromStdString(st))));
                 return;
             }
             auto rep = QMessageBox::question(
                 this, "Xác nhận hủy phiếu",
-                QString("Bạn có chắc chắn muốn HỦY phiếu điều chuyển đang chọn không?\n\nSau khi hủy, phiếu sẽ chuyển sang trạng thái %1 và đóng vĩnh viễn.")
+                QString("Bạn có chắc chắn muốn HỦY phiếu điều chỉnh đang chọn không?\n\nSau khi hủy, phiếu sẽ chuyển sang trạng thái %1 và đóng vĩnh viễn.")
                     .arg(UiLocalization::localizeStatus("CANCELLED")),
                 QMessageBox::Yes | QMessageBox::No
             );
@@ -2942,7 +2945,9 @@ void MainWindow::setupCrudWiring()
                 QMessageBox::critical(this, "Lỗi hủy phiếu", QString::fromStdString(res.message));
                 return;
             }
-            notifyDataChanged("Đã hủy phiếu điều chuyển ID " + QString::number(adjId));
+            notifyDataChanged(!adjCode.isEmpty()
+                ? QString("Đã hủy phiếu điều chỉnh [%1]").arg(adjCode)
+                : QString("Đã hủy phiếu điều chỉnh"));
         });
     }
 
@@ -3324,7 +3329,7 @@ void MainWindow::onAddAuxSpecOrBrand()
         });
 
         if (dlg.exec() == QDialog::Accepted) {
-            notifyDataChanged("Đã thêm mới thương hiệu vào bảng brand");
+            notifyDataChanged("Đã thêm mới thương hiệu");
         }
         return;
     }

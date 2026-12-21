@@ -517,7 +517,7 @@ void UnrecordedSurplusDialog::setupUI()
     dLayout->setContentsMargins(0, 0, 0, 0);
     auto* descLabel = new QLabel(
         "<b>Ghi nhận linh kiện thừa trong kho:</b><br>"
-        "Linh kiện thừa mới tinh chưa từng nhập kho (chưa có trong CSDL) "
+        "Linh kiện thừa mới tinh chưa từng nhập kho (chưa có trong hệ thống) "
         "được ghi nhận kèm mã Serial vật lý đã quét vào danh sách kiểm kê ở trạng thái <i>Chờ lưu</i>. "
         "Bạn có thể xóa nhanh trên bảng trước khi bấm Lưu chính thức.",
         descBox
@@ -1167,10 +1167,10 @@ void InventoryCheckReconciliationDialog::loadReconciliationData()
             if (diff == 0 && (diffAvail != 0 || diffWarr != 0 || diffScrap != 0)) {
                 shiftCount = (std::abs(diffAvail) + std::abs(diffWarr) + std::abs(diffScrap)) / 2;
                 if (diffAvail < 0 && diffScrap > 0) {
-                    statusShiftUnitList.push_back({0, pid, "(Điều chuyển số lượng)", pCode, pName, "AVAILABLE", "SCRAPPED"});
+                    statusShiftUnitList.push_back({0, pid, "(Điều chỉnh số lượng)", pCode, pName, "AVAILABLE", "SCRAPPED"});
                 }
                 if (diffAvail < 0 && diffWarr > 0) {
-                    statusShiftUnitList.push_back({0, pid, "(Điều chuyển số lượng)", pCode, pName, "AVAILABLE", "WARRANTY"});
+                    statusShiftUnitList.push_back({0, pid, "(Điều chỉnh số lượng)", pCode, pName, "AVAILABLE", "WARRANTY"});
                 }
             }
         }
@@ -1519,7 +1519,7 @@ void InventoryCheckReconciliationDialog::onCreateMovementAdj()
     );
 
     if (!res.success) {
-        QMessageBox::critical(this, "Không thể tạo phiếu điều chuyển", QString::fromStdString(res.message));
+        QMessageBox::critical(this, "Không thể tạo phiếu điều chỉnh", QString::fromStdString(res.message));
         updateLockingState();
         return;
     }
@@ -1718,7 +1718,7 @@ void InventoryCheckDetailDialog::setupUI()
     masterLayout->setSpacing(6);
 
     auto* masterToolbar = new QHBoxLayout();
-    quantitySummaryLabel = new QLabel("📊 <b>BẢNG TỔNG HỢP TIẾN ĐỘ SẢN PHẨM</b> (Click vào dòng sản phẩm để lọc danh sách linh kiện bên dưới):", masterWidget);
+    quantitySummaryLabel = new QLabel("📊 <b>BẢNG TỔNG HỢP TIẾN ĐỘ SẢN PHẨM</b> (Nhấp vào dòng sản phẩm để lọc danh sách linh kiện bên dưới):", masterWidget);
     quantitySummaryLabel->setStyleSheet("color: #1e293b; font-size: 13px;");
     masterToolbar->addWidget(quantitySummaryLabel, 1);
 
@@ -2078,7 +2078,7 @@ void InventoryCheckDetailDialog::setupUI()
         if (hasPendingChanges()) {
             auto ans = QMessageBox::warning(
                 this, "Cảnh báo làm mới",
-                "Bạn đang có dữ liệu chưa lưu vào CSDL. Làm mới sẽ xóa bỏ các thay đổi này.<br>Bạn có muốn tiếp tục?",
+                "Bạn đang có dữ liệu chưa lưu vào hệ thống. Làm mới sẽ xóa bỏ các thay đổi này.<br>Bạn có muốn tiếp tục?",
                 QMessageBox::Yes | QMessageBox::No, QMessageBox::No
             );
             if (ans != QMessageBox::Yes) return;
@@ -2217,7 +2217,7 @@ void InventoryCheckDetailDialog::refreshQuantityTablePreview()
     quantityTable->setUpdatesEnabled(true);
     if (quantitySummaryLabel) {
         quantitySummaryLabel->setText(
-            QString("📊 <b>TIẾN ĐỘ SẢN PHẨM (%1 MẶT HÀNG)</b> (Click vào một dòng để lọc danh sách linh kiện bên dưới):")
+            QString("📊 <b>TIẾN ĐỘ SẢN PHẨM (%1 MẶT HÀNG)</b> (Nhấp vào một dòng để lọc danh sách linh kiện bên dưới):")
                 .arg(checkProductItems.size())
         );
     }
@@ -2495,7 +2495,7 @@ void InventoryCheckDetailDialog::updateTableRowInPlace(int row, int idx)
         stageCol = QColor("#7c3aed");
     } else {
         stageText = "Đã lưu";
-        stageTip = "Đã lưu CSDL";
+        stageTip = "Đã lưu";
         stageCol = QColor("#16a34a");
     }
     stageItem->setText(stageText);
@@ -2806,7 +2806,7 @@ bool InventoryCheckDetailDialog::processUnitScan(const QString& sn, const QStrin
             }
         }
 
-        QString succMsg = QString("✅ Đã ghi nhận SN [%1] -> Trạng thái: %2 (%3) (Chưa lưu DB)")
+        QString succMsg = QString("✅ Đã ghi nhận SN [%1] -> Trạng thái: %2 (%3) (Chưa lưu)")
             .arg(cleanSn, UiLocalization::localizeStatus(finalStatus), u.productName);
         if (feedbackLabel) {
             feedbackLabel->setText(succMsg);
@@ -3393,7 +3393,7 @@ void InventoryCheckDetailDialog::updateSaveButtonState()
         );
         if (pendingStatusSummaryLabel) {
             pendingStatusSummaryLabel->setText(
-                QString("⚠️ Đang có <b>%1</b> linh kiện mới thêm và <b>%2</b> linh kiện đã sửa đổi trạng thái chưa lưu vào CSDL.")
+                QString("⚠️ Đang có <b>%1</b> linh kiện mới thêm và <b>%2</b> linh kiện đã sửa đổi trạng thái chưa lưu vào hệ thống.")
                     .arg(nNew).arg(nMod)
             );
             pendingStatusSummaryLabel->setStyleSheet("color: #d97706; font-weight: 600; font-size: 13px;");
@@ -3404,7 +3404,7 @@ void InventoryCheckDetailDialog::updateSaveButtonState()
             "QPushButton { background-color: #94a3b8; color: #ffffff; font-weight: bold; padding: 10px 24px; border-radius: 6px; font-size: 13px; border: none; }"
         );
         if (pendingStatusSummaryLabel) {
-            pendingStatusSummaryLabel->setText("✅ Toàn bộ kết quả kiểm kê đang đồng bộ với cơ sở dữ liệu.");
+            pendingStatusSummaryLabel->setText("✅ Toàn bộ kết quả kiểm kê đang đồng bộ với hệ thống.");
             pendingStatusSummaryLabel->setStyleSheet("color: #16a34a; font-weight: 600; font-size: 13px;");
         }
     }
@@ -3450,7 +3450,7 @@ void InventoryCheckDetailDialog::onSaveChanges()
     checkStatus = "PROCESSING";
     loadCheckInfo();
     dataModified = true;
-    showToast(QString("💾 Đã lưu thành công %1 linh kiện mới và %2 cập nhật vào CSDL!").arg(newCount).arg(modCount), true);
+    showToast(QString("💾 Đã lưu thành công %1 linh kiện mới và %2 cập nhật vào hệ thống!").arg(newCount).arg(modCount), true);
 
     if (surplusBatch.empty()) {
         for (auto& u : stagedUnits) {
@@ -3497,7 +3497,7 @@ void InventoryCheckDetailDialog::onSaveChanges()
                     if (auto* stageItem = unitTable->item(r, 8)) {
                         if (stageItem->text() != "Đã lưu") {
                             stageItem->setText("Đã lưu");
-                            stageItem->setToolTip("Đã lưu CSDL");
+                            stageItem->setToolTip("Đã lưu");
                             stageItem->setForeground(QColor("#16a34a"));
                             stageItem->setFont(boldCellFont());
                         }
@@ -3581,7 +3581,7 @@ void InventoryCheckDetailDialog::onAddUnrecordedSurplus()
 
         refreshQuantityTablePreview();
         updateSaveButtonState();
-        showToast(QString("⭐ Đã thêm %1 linh kiện thừa vào danh sách chờ lưu (Chưa lưu DB)!").arg(addedCount), true);
+        showToast(QString("⭐ Đã thêm %1 linh kiện thừa vào danh sách chờ lưu (Chưa lưu)!").arg(addedCount), true);
     }
 }
 
@@ -3855,7 +3855,7 @@ void InventoryCheckDetailDialog::onCompleteCheck()
     } else {
         QMessageBox::information(this, "Hoàn tất kiểm kho",
             "Đợt kiểm kho SỐ LƯỢNG đã được chuyển sang trạng thái Hoàn thành!\n\n"
-            "Biên bản kiểm kê đã được lưu lại. Bạn có thể tham chiếu mã đợt kiểm kê này khi tạo các đơn Nhập / Xuất / Điều chuyển kho.");
+            "Biên bản kiểm kê đã được lưu lại. Bạn có thể tham chiếu mã đợt kiểm kê này khi tạo các đơn Nhập / Xuất / Điều chỉnh kho.");
     }
 }
 
@@ -3865,7 +3865,7 @@ void InventoryCheckDetailDialog::closeEvent(QCloseEvent* event)
         int total = getPendingNewCount() + getModifiedCount();
         auto ans = QMessageBox::question(
             this, "Xác nhận đóng",
-            QString("Đang có <b>%1</b> thay đổi kiểm kê chưa được lưu vào cơ sở dữ liệu.<br><br>"
+            QString("Đang có <b>%1</b> thay đổi kiểm kê chưa được lưu vào hệ thống.<br><br>"
                     "Bạn có muốn lưu các thay đổi này trước khi đóng không?").arg(total),
             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
             QMessageBox::Save
@@ -3890,7 +3890,7 @@ void InventoryCheckDetailDialog::reject()
         int total = getPendingNewCount() + getModifiedCount();
         auto ans = QMessageBox::question(
             this, "Xác nhận thoát",
-            QString("Đang có <b>%1</b> thay đổi kiểm kê chưa được lưu vào cơ sở dữ liệu.<br><br>"
+            QString("Đang có <b>%1</b> thay đổi kiểm kê chưa được lưu vào hệ thống.<br><br>"
                     "Bạn có muốn lưu các thay đổi này trước khi thoát không?").arg(total),
             QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel,
             QMessageBox::Save
@@ -4067,7 +4067,7 @@ void InventoryCheckSimulationDialog::setupUI()
     selectionSummaryLabel->setStyleSheet("font-weight: 600; color: #1e40af;");
     t1Layout->addWidget(selectionSummaryLabel);
 
-    auto* actionGroup = new QGroupBox("Cấu hình ghi nhận hàng loạt vào hàng đợi kiểm kê (Chưa lưu CSDL):", tab1);
+    auto* actionGroup = new QGroupBox("Cấu hình ghi nhận hàng loạt vào hàng đợi kiểm kê (Chưa lưu):", tab1);
     auto* agLayout = new QHBoxLayout(actionGroup);
     agLayout->setContentsMargins(12, 10, 12, 10);
     agLayout->setSpacing(10);
@@ -4082,7 +4082,7 @@ void InventoryCheckSimulationDialog::setupUI()
     targetModeCombo->addItem("Mô phỏng ngẫu nhiên chênh lệch (90% khớp, 10% lệch)", "RANDOM_DIFF");
     agLayout->addWidget(targetModeCombo, 1);
 
-    applyBatchBtn = new QPushButton("🚀 Xác nhận ghi nhận hàng loạt (Chưa lưu DB)", actionGroup);
+    applyBatchBtn = new QPushButton("🚀 Xác nhận ghi nhận hàng loạt (Chưa lưu)", actionGroup);
     applyBatchBtn->setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 600; padding: 8px 18px; border-radius: 6px;");
     agLayout->addWidget(applyBatchBtn);
     t1Layout->addWidget(actionGroup);
@@ -4163,7 +4163,7 @@ void InventoryCheckSimulationDialog::setupUI()
     simActionLayout->addStretch();
     pgLayout->addLayout(simActionLayout);
 
-    autoSimSummaryLabel = new QLabel("Lưu ý: Mô phỏng sẽ cập nhật vào hàng đợi tạm trên giao diện (Chưa lưu CSDL). Dữ liệu chỉ được ghi vào CSDL khi bạn bấm 'Lưu kết quả kiểm kê'!", presetGroup);
+    autoSimSummaryLabel = new QLabel("Lưu ý: Mô phỏng sẽ cập nhật vào hàng đợi tạm trên giao diện (Chưa lưu). Dữ liệu chỉ được ghi vào hệ thống khi bạn bấm 'Lưu kết quả kiểm kê'!", presetGroup);
     autoSimSummaryLabel->setWordWrap(true);
     autoSimSummaryLabel->setStyleSheet("color: #64748b; font-style: italic;");
     pgLayout->addWidget(autoSimSummaryLabel);
@@ -4533,7 +4533,7 @@ void InventoryCheckSimulationDialog::onRunFullAutoSimulation()
         QString("Đã áp dụng kịch bản mô phỏng thành công!\n"
                 "- %1 linh kiện đã được cập nhật trạng thái.\n"
                 "- %2 linh kiện lạ đã được thêm vào hàng đợi.\n\n"
-                "👉 Dữ liệu hiện đang ở trạng thái Soft-staging (Chưa lưu CSDL).").arg(updates.size()).arg(newStrangeUnits.size()));
+                "👉 Dữ liệu hiện đang ở trạng thái chờ lưu tạm (chưa ghi vào hệ thống).").arg(updates.size()).arg(newStrangeUnits.size()));
 }
 
 // ========================================================
@@ -4589,7 +4589,7 @@ void InventoryCheckInspectDialog::setupUI()
     purposeModeCombo = new QComboBox(tabSummary);
     purposeModeCombo->addItem("📥 Đơn Nhập Kho — Tổng hợp hàng thừa / Tái phát hiện", "INBOUND");
     purposeModeCombo->addItem("📤 Đơn Xuất Kho — Tổng hợp hàng thiếu / Thất thoát", "OUTBOUND");
-    purposeModeCombo->addItem("🔄 Phiếu Điều Chuyển — Tổng hợp lệch trạng thái (Từ ➔ Sang)", "ADJUSTMENT");
+    purposeModeCombo->addItem("🔄 Phiếu Điều Chỉnh — Tổng hợp lệch trạng thái (Từ ➔ Sang)", "ADJUSTMENT");
     purposeModeCombo->setMinimumWidth(380);
     purposeModeCombo->setStyleSheet("font-weight: 600; padding: 4px 10px; font-size: 12px;");
 

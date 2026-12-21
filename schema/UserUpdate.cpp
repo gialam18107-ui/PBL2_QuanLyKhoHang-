@@ -93,19 +93,19 @@ namespace user_update
         // 1. Schema & Existence Validation
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         const Table* table = db->getTable(tableName);
-        if (!table) return OperationResult{false, "Bảng '" + tableName + "' không tồn tại trong CSDL.", 0};
+        if (!table) return OperationResult{false, "Dữ liệu yêu cầu không khả dụng.", 0};
         if (modifiedColumns.size() != modifyingValues.size()) {
             return OperationResult{false, "Số lượng cột và giá trị cần cập nhật không khớp.", 0};
         }
 
         std::string pkCol = getPrimaryKeyColumn(table);
         if (pkCol.empty()) {
-            return OperationResult{false, "Không tìm thấy khóa chính của bảng '" + tableName + "'.", 0};
+            return OperationResult{false, "Không tìm thấy thông tin định danh của dữ liệu.", 0};
         }
 
         const Record* pOld = table->getRecordById(recordId);
         if (!pOld) {
-            return OperationResult{false, "Không tìm thấy bản ghi với ID " + std::to_string(recordId) + " trong bảng '" + tableName + "'.", 0};
+            return OperationResult{false, "Không tìm thấy dữ liệu tương ứng trong hệ thống.", 0};
         }
         const Record& oldRecord = *pOld;
 
@@ -116,7 +116,7 @@ namespace user_update
 
             const Column* col = table->getColumn(colName);
             if (!col) {
-                return OperationResult{false, "Cột '" + colName + "' không tồn tại trong bảng '" + tableName + "'.", 0};
+                return OperationResult{false, "Trường dữ liệu cần cập nhật không hợp lệ.", 0};
             }
 
             // Cannot modify primary key column directly
@@ -171,7 +171,7 @@ namespace user_update
 
                     if (newTxnSt == "CANCELLED") {
                         if (oldTxnSt != "PENDING") {
-                            return OperationResult{false, "Chỉ được phép hủy đơn giao dịch khi đơn đang ở trạng thái Chờ xử lí.", 0};
+                            return OperationResult{false, "Chỉ được phép hủy đơn hàng khi đơn đang ở trạng thái Chờ xử lý.", 0};
                         }
                         if (tableName == "inbound_transaction") {
                             const Table* dTable = db->getTable("delivery");
@@ -180,7 +180,7 @@ namespace user_update
                                 for (const auto& d : dTable->view("inbound_transaction_id", Value(recordId))) {
                                     std::string dSt = d.has("status") && std::holds_alternative<std::string>(d.get("status")) ? std::get<std::string>(d.get("status")) : "";
                                     if (dSt == "COMPLETED" || dSt == "DELIVERED") {
-                                        return OperationResult{false, "Không thể hủy đơn giao dịch: Đã có đợt giao nhận hoàn tất.", 0};
+                                        return OperationResult{false, "Không thể hủy đơn hàng: Đã có đợt nhận/xuất hoàn thành.", 0};
                                     }
                                     if (ddTable && d.has("delivery_id") && std::holds_alternative<int>(d.get("delivery_id"))) {
                                         for (const auto& dd : ddTable->view("delivery_id", Value(std::get<int>(d.get("delivery_id"))))) {
@@ -214,7 +214,7 @@ namespace user_update
                         }
                     } else if (newTxnSt == "COMPLETED") {
                         if (oldTxnSt != "PROCESSING") {
-                            return OperationResult{false, "Chỉ được hoàn thành đơn giao dịch khi đơn đang ở trạng thái Đang xử lí (vui lòng xử lí các đợt giao nhận trước).", 0};
+                            return OperationResult{false, "Chỉ được hoàn thành đơn hàng khi đơn đang ở trạng thái Đang xử lý.", 0};
                         }
 
                         // Strict Option A: All child delivery/shipment batches must be terminal (COMPLETED / CANCELLED)
@@ -257,7 +257,7 @@ namespace user_update
                         }
                         // Note: Under-fulfilled confirmation to COMPLETED is permitted with UI dialog confirmation & logistics lock (Rule 5.6).
                     } else if (newTxnSt == "PENDING" && oldTxnSt != "PENDING") {
-                        return OperationResult{false, "Không thể chuyển ngược trạng thái đơn giao dịch về Chờ xử lí.", 0};
+                        return OperationResult{false, "Không thể chuyển ngược trạng thái đơn hàng về Chờ xử lý.", 0};
                     }
                 }
             }
@@ -302,11 +302,11 @@ namespace user_update
                         return OperationResult{false, "Đợt nhận hàng đã ở trạng thái Đã hủy, trạng thái bị khóa vĩnh viễn.", 0};
                     }
                     if (newDelSt == "PENDING" && oldDelSt != "PENDING") {
-                        return OperationResult{false, "Không thể chuyển ngược trạng thái đợt nhận hàng về Chờ xử lí.", 0};
+                        return OperationResult{false, "Không thể chuyển ngược trạng thái đợt nhận hàng về Chờ xử lý.", 0};
                     }
                     if (newDelSt == "CANCELLED") {
                         if (oldDelSt != "PENDING") {
-                            return OperationResult{false, "Chỉ được phép hủy đợt nhận hàng khi đợt đang ở trạng thái Chờ xử lí.", 0};
+                            return OperationResult{false, "Chỉ được phép hủy đợt nhận hàng khi đợt đang ở trạng thái Chờ xử lý.", 0};
                         }
                         const Table* ddTable = db->getTable("delivery_detail");
                         if (ddTable) {
@@ -386,11 +386,11 @@ namespace user_update
                         return OperationResult{false, "Đợt xuất hàng đã ở trạng thái Đã hủy, trạng thái bị khóa vĩnh viễn.", 0};
                     }
                     if (newShipSt == "PENDING" && oldShipSt != "PENDING") {
-                        return OperationResult{false, "Không thể chuyển ngược trạng thái đợt xuất hàng về Chờ xử lí.", 0};
+                        return OperationResult{false, "Không thể chuyển ngược trạng thái đợt xuất hàng về Chờ xử lý.", 0};
                     }
                     if (newShipSt == "CANCELLED") {
                         if (oldShipSt != "PENDING") {
-                            return OperationResult{false, "Chỉ được phép hủy đợt xuất hàng khi đợt đang ở trạng thái Chờ xử lí.", 0};
+                            return OperationResult{false, "Chỉ được phép hủy đợt xuất hàng khi đợt đang ở trạng thái Chờ xử lý.", 0};
                         }
                         const Table* sdTable = db->getTable("shipment_detail");
                         if (sdTable) {
@@ -454,11 +454,11 @@ namespace user_update
                         return OperationResult{false, "Trạng thái kiểm kho '" + schema_i18n::statusVi(newChkSt) + "' không hợp lệ.", 0};
                     }
                     if (newChkSt == "PENDING" && oldChkSt != "PENDING") {
-                        return OperationResult{false, "Không thể chuyển ngược trạng thái đợt kiểm kho về Chờ xử lí.", 0};
+                        return OperationResult{false, "Không thể chuyển ngược trạng thái đợt kiểm kê về Chờ xử lý.", 0};
                     }
                     if (newChkSt == "CANCELLED") {
                         if (oldChkSt != "PENDING") {
-                            return OperationResult{false, "Chỉ được phép hủy đợt kiểm kho khi đang ở trạng thái Chờ xử lí.", 0};
+                            return OperationResult{false, "Chỉ được phép hủy đợt kiểm kê khi đang ở trạng thái Chờ xử lý.", 0};
                         }
                         if (hasInventoryCheckScannedProgress(db, recordId)) {
                             return OperationResult{false, "Không thể hủy đợt kiểm kho: Đã có linh kiện hoặc số lượng kiểm đếm được ghi nhận.", 0};
@@ -472,22 +472,22 @@ namespace user_update
                                  ? std::get<std::string>(oldRecord.get("status")) : "";
             // Terminal immutability: lock BOTH status and note once COMPLETED or CANCELLED
             if (oldAdjSt == "COMPLETED" || oldAdjSt == "completed") {
-                return OperationResult{false, "Phiếu điều chuyển đã ở trạng thái Hoàn thành (đã khóa vĩnh viễn), không thể chỉnh sửa trạng thái hoặc ghi chú.", 0};
+                return OperationResult{false, "Phiếu điều chỉnh đã ở trạng thái Hoàn thành (đã khóa vĩnh viễn), không thể chỉnh sửa trạng thái hoặc ghi chú.", 0};
             }
             if (oldAdjSt == "CANCELLED") {
-                return OperationResult{false, "Phiếu điều chuyển đã ở trạng thái Đã hủy (đã khóa vĩnh viễn), không thể chỉnh sửa trạng thái hoặc ghi chú.", 0};
+                return OperationResult{false, "Phiếu điều chỉnh đã ở trạng thái Đã hủy (đã khóa vĩnh viễn), không thể chỉnh sửa trạng thái hoặc ghi chú.", 0};
             }
             for (size_t i = 0; i < modifiedColumns.size(); ++i) {
                 const std::string& colName = modifiedColumns[i];
                 if (colName != "status" && colName != "note") {
-                    return OperationResult{false, "Chỉ được phép cập nhật trạng thái hoặc ghi chú của phiếu điều chuyển.", 0};
+                    return OperationResult{false, "Chỉ được phép cập nhật trạng thái hoặc ghi chú của phiếu điều chỉnh.", 0};
                 }
                 if (colName == "status") {
                     std::string newAdjSt = std::holds_alternative<std::string>(modifyingValues[i])
                                          ? std::get<std::string>(modifyingValues[i]) : "";
                     if (newAdjSt == "CANCELLED") {
                         if (oldAdjSt != "PENDING") {
-                            return OperationResult{false, "Chỉ được phép hủy phiếu điều chuyển khi phiếu đang ở trạng thái Chờ xử lí.", 0};
+                            return OperationResult{false, "Chỉ được phép hủy phiếu điều chỉnh khi phiếu đang ở trạng thái Chờ xử lý.", 0};
                         }
                         const Table* detTbl = db->getTable("adjust_movement_detail");
                         if (detTbl) {
@@ -495,14 +495,14 @@ namespace user_update
                                 int act = d.has("actual_quantity") && std::holds_alternative<int>(d.get("actual_quantity"))
                                         ? std::get<int>(d.get("actual_quantity")) : 0;
                                 if (act > 0) {
-                                    return OperationResult{false, "Không thể hủy phiếu điều chuyển: Đã có linh kiện được điều chuyển trạng thái.", 0};
+                                    return OperationResult{false, "Không thể hủy phiếu điều chỉnh: Đã có linh kiện được điều chỉnh trạng thái.", 0};
                                 }
                             }
                         }
                     } else if (newAdjSt == "COMPLETED") {
                         // Allowed to transition to COMPLETED even if not 100% fulfilled (handled by UI confirmation & checkbox) (Rule 5.6)
                     } else if (newAdjSt == "PENDING" && oldAdjSt != "PENDING") {
-                        return OperationResult{false, "Không thể chuyển ngược trạng thái phiếu điều chuyển về Chờ xử lí.", 0};
+                        return OperationResult{false, "Không thể chuyển ngược trạng thái phiếu điều chỉnh về Chờ xử lý.", 0};
                     }
                 }
             }
@@ -512,7 +512,7 @@ namespace user_update
                 const std::string& col = modifiedColumns[i];
                 if (col == "check_id" || col == "product_id" || col == "system_available_quan" ||
                     col == "system_warranty_quan" || col == "system_scrapped_quan") {
-                    return OperationResult{false, "Không thể sửa đổi phạm vi hoặc số lượng hệ thống của đợt kiểm kho (cột '" + col + "' bị khóa).", 0};
+                    return OperationResult{false, "Không thể sửa đổi phạm vi hoặc số lượng hệ thống của đợt kiểm kê.", 0};
                 }
             }
         }
@@ -528,14 +528,14 @@ namespace user_update
             for (size_t i = 0; i < modifiedColumns.size(); ++i) {
                 const std::string& col = modifiedColumns[i];
                 if (col != "actual_quantity") {
-                    return OperationResult{false, "Không thể sửa đổi thông tin chi tiết điều chuyển đã khai báo (cột '" + col + "' bị khóa).", 0};
+                    return OperationResult{false, "Không thể sửa đổi thông tin chi tiết điều chỉnh đã khai báo.", 0};
                 }
             }
         }
         else if (tableName == "inbound_detail" || tableName == "delivery_detail" ||
                  tableName == "outbound_detail" || tableName == "shipment_detail" ||
                  tableName == "status_history") {
-            return OperationResult{false, "Bảng chi tiết giao dịch / lịch sử không được phép sửa đổi trực tiếp.", 0};
+            return OperationResult{false, "Dữ liệu chi tiết và lịch sử không được phép sửa đổi trực tiếp.", 0};
         }
         else if (tableName == "customer") {
             for (size_t i = 0; i < modifiedColumns.size(); ++i) {
@@ -553,7 +553,7 @@ namespace user_update
                     if (oldSold != newSold) {
                         std::string activeChk = user_query::find_active_inventory_check_for_product(db, recordId);
                         if (!activeChk.empty()) {
-                            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, recordId) + "] đang nằm trong đợt kiểm kê [" + activeChk + "] chưa hoàn tất/hủy. Tạm khóa thay đổi trạng thái kinh doanh.", 0};
+                            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, recordId) + "] đang thuộc đợt kiểm kê [" + activeChk + "] chưa kết thúc. Tạm khóa thay đổi trạng thái kinh doanh.", 0};
                         }
                         if (!newSold) {
                             int avail = (oldRecord.has("available_quantity") && std::holds_alternative<int>(oldRecord.get("available_quantity"))) ? std::get<int>(oldRecord.get("available_quantity")) : 0;
@@ -781,7 +781,7 @@ namespace user_update
     ) {
         if (!db || transactionId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
         if (tableName != "inbound_transaction" && tableName != "outbound_transaction") {
-            return OperationResult{false, "Bảng giao dịch không hợp lệ.", 0};
+            return OperationResult{false, "Loại đơn hàng không hợp lệ.", 0};
         }
         Vector<std::string> cols;
         cols.push_back("note");
@@ -802,7 +802,7 @@ namespace user_update
         } else if (tableName == "shipment") {
             cols.push_back("ship_at");
         } else {
-            return OperationResult{false, "Bảng vận chuyển không hợp lệ: " + tableName, 0};
+            return OperationResult{false, "Loại đợt nhận/xuất không hợp lệ.", 0};
         }
         Vector<Value> vals;
         vals.push_back(Value(actualDateStr));
@@ -818,11 +818,11 @@ namespace user_update
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         const Table* prodTable = db->getTable("product");
         const Table* histTable = db->getTable("is_sold_changing");
-        if (!prodTable) return OperationResult{false, "Bảng product không tồn tại.", 0};
+        if (!prodTable) return OperationResult{false, "Dữ liệu sản phẩm không khả dụng.", 0};
 
         const Record* pRec = prodTable->getRecordById(productId);
         if (!pRec) {
-            return OperationResult{false, "Không tìm thấy sản phẩm với ID " + std::to_string(productId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy sản phẩm tương ứng trong danh mục.", 0};
         }
 
         bool oldIsSold = (pRec->has("is_sold") && std::holds_alternative<bool>(pRec->get("is_sold")))
@@ -834,7 +834,7 @@ namespace user_update
 
         std::string activeChk = user_query::find_active_inventory_check_for_product(db, productId);
         if (!activeChk.empty()) {
-            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, productId) + "] đang nằm trong đợt kiểm kê [" + activeChk + "] chưa hoàn tất/hủy. Tạm khóa thay đổi trạng thái kinh doanh.", 0};
+            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, productId) + "] đang thuộc đợt kiểm kê [" + activeChk + "] chưa kết thúc. Tạm khóa thay đổi trạng thái kinh doanh.", 0};
         }
 
         // Rule: is_sold chỉ có thể đổi sang FALSE nếu tổng số lượng sản phẩm là 0
@@ -852,7 +852,7 @@ namespace user_update
         }
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record pUp;
@@ -895,11 +895,11 @@ namespace user_update
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         const Table* custTable = db->getTable("customer");
-        if (!custTable) return OperationResult{false, "Bảng customer không tồn tại.", 0};
+        if (!custTable) return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
 
         const Record* cRec = custTable->getRecordById(customerId);
         if (!cRec) {
-            return OperationResult{false, "Không tìm thấy khách hàng với ID " + std::to_string(customerId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy khách hàng tương ứng trong danh mục.", 0};
         }
 
         if (customerId == 0 || (cRec->has("customer_code") && std::holds_alternative<std::string>(cRec->get("customer_code")) && std::get<std::string>(cRec->get("customer_code")) == "BS-0000000")) {
@@ -910,7 +910,7 @@ namespace user_update
                              ? std::get<std::string>(cRec->get("type")) : "";
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         // Update name in customer table if provided
@@ -968,11 +968,11 @@ namespace user_update
             return OperationResult{false, "Tên thương hiệu không được để trống.", 0};
         }
         const Table* brandTable = db->getTable("brand");
-        if (!brandTable) return OperationResult{false, "Bảng brand không tồn tại.", 0};
+        if (!brandTable) return OperationResult{false, "Dữ liệu thương hiệu không khả dụng.", 0};
 
         const Record* bRec = brandTable->getRecordById(brandId);
         if (!bRec) {
-            return OperationResult{false, "Không tìm thấy thương hiệu với ID " + std::to_string(brandId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy thương hiệu tương ứng.", 0};
         }
 
         Record bUp;
@@ -1002,12 +1002,12 @@ namespace user_update
         const Table* prodTable = db->getTable("product");
 
         if (!shipTable || !shipDetTable || !outTxnTable || !outDetTable || !unitTable || !histTable || !prodTable) {
-            return OperationResult{false, "Các bảng dữ liệu xuất kho không đầy đủ.", 0};
+            return OperationResult{false, "Dữ liệu xuất kho không đầy đủ.", 0};
         }
 
         const Record* shipRec = shipTable->getRecordById(shipmentId);
         if (!shipRec) {
-            return OperationResult{false, "Không tìm thấy đợt xuất hàng với ID " + std::to_string(shipmentId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy đợt xuất hàng tương ứng.", 0};
         }
 
         std::string shipStatus = shipRec->has("status") && std::holds_alternative<std::string>(shipRec->get("status"))
@@ -1056,8 +1056,8 @@ namespace user_update
         if (!activeCheckCode.empty()) {
             return OperationResult{
                 false,
-                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang nằm trong đợt kiểm kê [" + activeCheckCode +
-                "] chưa hoàn tất/hủy. Tạm khóa xuất kho cho tới khi đợt kiểm kê kết thúc.",
+                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang thuộc đợt kiểm kê [" + activeCheckCode +
+                "] chưa kết thúc. Tạm khóa xuất kho cho tới khi đợt kiểm kê kết thúc.",
                 0
             };
         }
@@ -1095,15 +1095,15 @@ namespace user_update
             int pid = orderedPids[pi];
             int dispatchCount = static_cast<int>(serialsByPid[pid].size());
             if (!shipDetailMap.contains(pid)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không thuộc đợt xuất hàng ID " + std::to_string(shipmentId) + ".", 0};
+                return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] không thuộc đợt xuất hàng này.", 0};
             }
             const auto& sInfo = shipDetailMap[pid];
             if (sInfo.actQty + dispatchCount > sInfo.planQty) {
-                return OperationResult{false, "Số lượng xuất của sản phẩm ID " + std::to_string(pid) + " (" + std::to_string(sInfo.actQty + dispatchCount) +
+                return OperationResult{false, "Số lượng xuất của sản phẩm [" + getProductCodeStr(db, pid) + "] (" + std::to_string(sInfo.actQty + dispatchCount) +
                     ") vượt quá số lượng ấn định (" + std::to_string(sInfo.planQty) + ") của đợt xuất hàng này.", 0};
             }
             if (!outDetailMap.contains(pid)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không thuộc đơn xuất kho gốc.", 0};
+                return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] không thuộc đơn xuất kho gốc.", 0};
             }
             const auto& oInfo = outDetailMap[pid];
             if (oInfo.actQty + dispatchCount > oInfo.planQty) {
@@ -1112,7 +1112,7 @@ namespace user_update
         }
 
         if (manageTransaction && !db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         auto failRollback = [&](const OperationResult& err) -> OperationResult {
@@ -1146,7 +1146,7 @@ namespace user_update
                 }
 
                 if (unitId == -1) {
-                    return failRollback(OperationResult{false, "Không tìm thấy linh kiện có serial '" + sn + "' của sản phẩm ID " + std::to_string(productId) + ".", 0});
+                    return failRollback(OperationResult{false, "Không tìm thấy linh kiện có serial '" + sn + "' của sản phẩm [" + getProductCodeStr(db, productId) + "].", 0});
                 }
 
                 if (outType == "SELLING" || outType == "SEL") {
@@ -1296,7 +1296,7 @@ namespace user_update
         const Table* shipTable = db->getTable("shipment");
         const Table* prodTable = db->getTable("product");
         if (!chkTbl || !cqTbl || !outTxnTable || !shipTable || !prodTable) {
-            return OperationResult{false, "Các bảng dữ liệu liên quan đến xuất điều chỉnh không đầy đủ.", 0};
+            return OperationResult{false, "Dữ liệu xuất điều chỉnh không đầy đủ.", 0};
         }
 
         TableView chkRecs = chkTbl->view("check_code", Value(checkCode));
@@ -1326,7 +1326,7 @@ namespace user_update
         for (size_t i = 0; i < entries.size(); ++i) {
             int pid = entries[i].productId;
             if (pid <= 0 || !prodTable->getRecordById(pid)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(pid) + " không tồn tại trong danh mục.", 0};
+                return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
             if (!allowedPids.contains(pid)) {
                 return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, pid) + "] không thuộc phạm vi đợt kiểm kho " + checkCode + ".", 0};
@@ -1344,7 +1344,7 @@ namespace user_update
         int conflictPid = 0;
         std::string activeChk = user_query::find_active_inventory_check_for_products(db, orderedPids, conflictPid);
         if (!activeChk.empty()) {
-            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang nằm trong đợt kiểm kê [" + activeChk + "] chưa hoàn tất/hủy.", 0};
+            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang thuộc đợt kiểm kê [" + activeChk + "] chưa kết thúc.", 0};
         }
 
         int maxSeq = extractMaxSequenceLocal(outTxnTable, "outbound_code", "OUT-ADJ-", 8);
@@ -1355,7 +1355,7 @@ namespace user_update
         std::string shipCode = outCode + "-S01";
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record outTxn;
@@ -1462,7 +1462,7 @@ namespace user_update
         const std::string& serial,
         const std::string& newStatus
     ) {
-        if (!db) return OperationResult{false, "CSDL không hợp lệ.", 0};
+        if (!db) return OperationResult{false, "Hệ thống dữ liệu chưa sẵn sàng.", 0};
         if (logisticsCode.empty() || serial.empty() || newStatus.empty()) {
             return OperationResult{false, "Thông tin mã đợt, serial hoặc trạng thái mới không được để trống.", 0};
         }
@@ -1474,7 +1474,7 @@ namespace user_update
         const Table* histTable = db->getTable("status_history");
         const Table* prodTable = db->getTable("product");
         if (!logTable || !unitTable || !histTable || !prodTable) {
-            return OperationResult{false, "Các bảng dữ liệu giao vận hoặc linh kiện không đầy đủ.", 0};
+            return OperationResult{false, "Dữ liệu đợt nhận/xuất hoặc linh kiện không đầy đủ.", 0};
         }
 
         TableView logMatches = logTable->view(codeCol, Value(logisticsCode));
@@ -1489,10 +1489,14 @@ namespace user_update
             currentLogStatus = std::get<std::string>(logRec.get("status"));
         }
         if (currentLogStatus == "COMPLETED" || currentLogStatus == "completed") {
-            return OperationResult{false, "Đợt giao nhận này đã ở trạng thái Hoàn thành. Toàn bộ thao tác thay đổi trạng thái linh kiện đã bị khóa vĩnh viễn.", 0};
+            return OperationResult{false,
+                (isInbound ? std::string("Đợt nhận hàng") : std::string("Đợt xuất hàng")) +
+                " này đã ở trạng thái Hoàn thành. Toàn bộ thao tác thay đổi trạng thái linh kiện đã bị khóa vĩnh viễn.", 0};
         }
         if (currentLogStatus == "CANCELLED" || currentLogStatus == "cancelled") {
-            return OperationResult{false, "Đợt giao nhận này đã ở trạng thái Đã hủy. Toàn bộ thao tác thay đổi trạng thái linh kiện đã bị khóa vĩnh viễn.", 0};
+            return OperationResult{false,
+                (isInbound ? std::string("Đợt nhận hàng") : std::string("Đợt xuất hàng")) +
+                " này đã ở trạng thái Đã hủy. Toàn bộ thao tác thay đổi trạng thái linh kiện đã bị khóa vĩnh viễn.", 0};
         }
 
         // 2. Resolve transaction type and parent status for business rule constraints (Rule 5.6 Logistics Lock)
@@ -1541,7 +1545,10 @@ namespace user_update
         }
 
         if (txnStatus == "COMPLETED" || txnStatus == "CANCELLED") {
-            return OperationResult{false, "Đơn hàng (" + schema_i18n::statusVi(txnStatus) + ") đã hoàn tất hoặc bị hủy. Toàn bộ các đợt vận chuyển liên quan đã bị khóa vĩnh viễn.", 0};
+            return OperationResult{false,
+                "Đơn hàng (" + schema_i18n::statusVi(txnStatus) + ") đã hoàn thành hoặc bị hủy. Toàn bộ các " +
+                (isInbound ? std::string("đợt nhận hàng") : std::string("đợt xuất hàng")) +
+                " thuộc đơn đã bị khóa vĩnh viễn.", 0};
         }
 
         // 3. Validate permitted target statuses (Rule 4.4, 4.5)
@@ -1589,8 +1596,8 @@ namespace user_update
         if (!activeCheckCode.empty()) {
             return OperationResult{
                 false,
-                "Sản phẩm [" + getProductCodeStr(db, productId) + "] đang nằm trong đợt kiểm kê [" + activeCheckCode +
-                "] chưa hoàn tất/hủy. Tạm khóa cập nhật trạng thái linh kiện cho tới khi đợt kiểm kê kết thúc.",
+                "Sản phẩm [" + getProductCodeStr(db, productId) + "] đang thuộc đợt kiểm kê [" + activeCheckCode +
+                "] chưa kết thúc. Tạm khóa cập nhật trạng thái linh kiện cho tới khi đợt kiểm kê kết thúc.",
                 0
             };
         }
@@ -1694,10 +1701,10 @@ namespace user_update
     ) {
         if (!db || checkQuantityId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
         const Table* cqTbl = db->getTable("inventory_check_quantity");
-        if (!cqTbl) return OperationResult{false, "Bảng inventory_check_quantity không tồn tại.", 0};
+        if (!cqTbl) return OperationResult{false, "Dữ liệu số lượng kiểm kê không khả dụng.", 0};
 
         const Record* cqRec = cqTbl->getRecordById(checkQuantityId);
-        if (!cqRec) return OperationResult{false, "Không tìm thấy bản ghi số lượng kiểm kho với ID " + std::to_string(checkQuantityId) + ".", 0};
+        if (!cqRec) return OperationResult{false, "Không tìm thấy dòng số lượng kiểm kê tương ứng.", 0};
 
         int checkId = cqRec->has("check_id") && std::holds_alternative<int>(cqRec->get("check_id")) ? std::get<int>(cqRec->get("check_id")) : 0;
         const Table* chkTbl = db->getTable("inventory_check");
@@ -1744,14 +1751,14 @@ namespace user_update
         if (!db || checkUnitId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
         const Table* cuTbl = db->getTable("inventory_check_unit");
         const Table* cqTbl = db->getTable("inventory_check_quantity");
-        if (!cuTbl || !cqTbl) return OperationResult{false, "Bảng kiểm kê không tồn tại.", 0};
+        if (!cuTbl || !cqTbl) return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
 
         const Record* cuRec = cuTbl->getRecordById(checkUnitId);
-        if (!cuRec) return OperationResult{false, "Không tìm thấy linh kiện kiểm kê với ID " + std::to_string(checkUnitId) + ".", 0};
+        if (!cuRec) return OperationResult{false, "Không tìm thấy linh kiện kiểm kê tương ứng.", 0};
 
         int cqId = std::get<int>(cuRec->get("check_quantity_id"));
 
-        if (!db->beginTransaction()) return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+        if (!db->beginTransaction()) return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
 
         Record cuUp;
         cuUp.set("scanned_status", scannedStatus);
@@ -1806,7 +1813,7 @@ namespace user_update
         }
         const Table* cuTbl = db->getTable("inventory_check_unit");
         const Table* cqTbl = db->getTable("inventory_check_quantity");
-        if (!cuTbl || !cqTbl) return OperationResult{false, "Bảng kiểm kê không tồn tại.", 0};
+        if (!cuTbl || !cqTbl) return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
 
         // Format check
         if (!user_create::isValidSerialFormat(serial)) {
@@ -1822,7 +1829,7 @@ namespace user_update
             }
         }
 
-        if (!db->beginTransaction()) return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+        if (!db->beginTransaction()) return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
 
         Record cuRec;
         cuRec.set("check_id", checkId);
@@ -1885,12 +1892,12 @@ namespace user_update
         const Table* cqTbl = db->getTable("inventory_check_quantity");
         const Table* cuTbl = db->getTable("inventory_check_unit");
         if (!chkTbl || !cqTbl || !cuTbl) {
-            return OperationResult{false, "Các bảng dữ liệu kiểm kê không tồn tại.", 0};
+            return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
         }
 
         const Record* chkRec = chkTbl->getRecordById(checkId);
         if (!chkRec) {
-            return OperationResult{false, "Không tìm thấy đợt kiểm kê với ID " + std::to_string(checkId) + ".", 0};
+            return OperationResult{false, "Không tìm thấy đợt kiểm kê tương ứng.", 0};
         }
         std::string checkSt = chkRec->has("status") && std::holds_alternative<std::string>(chkRec->get("status"))
             ? std::get<std::string>(chkRec->get("status")) : "";
@@ -1910,7 +1917,7 @@ namespace user_update
         }
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         // Track affected check_quantity_ids using custom HashMap
@@ -2006,7 +2013,7 @@ namespace user_update
         if (db->isInTransaction()) {
             db->commit();
         }
-        return OperationResult{true, "Đã lưu thành công dữ liệu kiểm kê vào CSDL!", totalAffected};
+        return OperationResult{true, "Đã lưu thành công dữ liệu kiểm kê vào hệ thống!", totalAffected};
     }
 
     OperationResult cancelInventoryCheck(
@@ -2015,10 +2022,10 @@ namespace user_update
     ) {
         if (!db || checkId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
         const Table* chkTbl = db->getTable("inventory_check");
-        if (!chkTbl) return OperationResult{false, "Bảng inventory_check không tồn tại.", 0};
+        if (!chkTbl) return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
 
         const Record* chkRec = chkTbl->getRecordById(checkId);
-        if (!chkRec) return OperationResult{false, "Không tìm thấy đợt kiểm kho với ID " + std::to_string(checkId) + ".", 0};
+        if (!chkRec) return OperationResult{false, "Không tìm thấy đợt kiểm kê tương ứng.", 0};
 
         std::string curSt = chkRec->has("status") && std::holds_alternative<std::string>(chkRec->get("status"))
             ? std::get<std::string>(chkRec->get("status")) : "";
@@ -2029,7 +2036,7 @@ namespace user_update
             return OperationResult{false, "Đợt kiểm kê đã ở trạng thái Đã hủy.", 0};
         }
         if (curSt != "PENDING") {
-            return OperationResult{false, "Chỉ được phép hủy đợt kiểm kê khi đang ở trạng thái Chờ xử lí.", 0};
+            return OperationResult{false, "Chỉ được phép hủy đợt kiểm kê khi đang ở trạng thái Chờ xử lý.", 0};
         }
         if (hasInventoryCheckScannedProgress(db, checkId)) {
             return OperationResult{false, "Không thể hủy đợt kiểm kê: Đã có linh kiện hoặc số lượng kiểm đếm được ghi nhận.", 0};
@@ -2046,10 +2053,10 @@ namespace user_update
     ) {
         if (!db || checkId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
         const Table* chkTbl = db->getTable("inventory_check");
-        if (!chkTbl) return OperationResult{false, "Bảng inventory_check không tồn tại.", 0};
+        if (!chkTbl) return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
 
         const Record* chkRec = chkTbl->getRecordById(checkId);
-        if (!chkRec) return OperationResult{false, "Không tìm thấy đợt kiểm kho với ID " + std::to_string(checkId) + ".", 0};
+        if (!chkRec) return OperationResult{false, "Không tìm thấy đợt kiểm kê tương ứng.", 0};
 
         std::string curSt = chkRec->has("status") && std::holds_alternative<std::string>(chkRec->get("status"))
             ? std::get<std::string>(chkRec->get("status")) : "";
@@ -2077,20 +2084,20 @@ namespace user_update
         const Table* histTbl = db->getTable("status_history");
 
         if (!adjTbl || !detTbl || !prodTbl || !unitTbl || !histTbl) {
-            return OperationResult{false, "Các bảng dữ liệu điều chuyển không đầy đủ.", 0};
+            return OperationResult{false, "Dữ liệu phiếu điều chỉnh không đầy đủ.", 0};
         }
 
         const Record* adjRec = adjTbl->getRecordById(adjustId);
-        if (!adjRec) return OperationResult{false, "Không tìm thấy phiếu điều chuyển với ID " + std::to_string(adjustId) + ".", 0};
+        if (!adjRec) return OperationResult{false, "Không tìm thấy phiếu điều chỉnh tương ứng.", 0};
 
         std::string adjStatus = std::get<std::string>(adjRec->get("status"));
         if (adjStatus == "COMPLETED" || adjStatus == "CANCELLED") {
-            return OperationResult{false, "Phiếu điều chuyển này đã ở trạng thái " + schema_i18n::statusVi(adjStatus) + ".", 0};
+            return OperationResult{false, "Phiếu điều chỉnh này đã ở trạng thái " + schema_i18n::statusVi(adjStatus) + ".", 0};
         }
 
         TableView details = detTbl->view("adjust_id", Value(adjustId));
         if (details.empty()) {
-            return OperationResult{false, "Phiếu điều chuyển không có mặt hàng chi tiết nào.", 0};
+            return OperationResult{false, "Phiếu điều chỉnh không có mặt hàng chi tiết nào.", 0};
         }
 
         Vector<int> pidsToMove;
@@ -2102,13 +2109,13 @@ namespace user_update
         if (!activeCheckCode.empty()) {
             return OperationResult{
                 false,
-                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang nằm trong đợt kiểm kê [" + activeCheckCode +
-                "] chưa hoàn tất/hủy. Tạm khóa điều chuyển trạng thái cho tới khi đợt kiểm kê kết thúc.",
+                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang thuộc đợt kiểm kê [" + activeCheckCode +
+                "] chưa kết thúc. Tạm khóa điều chỉnh trạng thái cho tới khi đợt kiểm kê kết thúc.",
                 0
             };
         }
 
-        if (!db->beginTransaction()) return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+        if (!db->beginTransaction()) return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
 
         std::string sourceCode = (adjRec->has("source_code") && std::holds_alternative<std::string>(adjRec->get("source_code")))
             ? std::get<std::string>(adjRec->get("source_code")) : "";
@@ -2229,7 +2236,7 @@ namespace user_update
         totalAffected++;
 
         db->commit();
-        return OperationResult{true, "Thực hiện điều chuyển trạng thái linh kiện thành công!", totalAffected};
+        return OperationResult{true, "Thực hiện điều chỉnh trạng thái linh kiện thành công!", totalAffected};
     }
 
     static OperationResult executeAdjustmentMovementUnitsInternal(
@@ -2239,7 +2246,7 @@ namespace user_update
         bool manageTransaction
     ) {
         if (!db || adjustId <= 0 || stagedUnits.empty()) {
-            return OperationResult{false, "Danh sách linh kiện điều chuyển trống hoặc tham số không hợp lệ.", 0};
+            return OperationResult{false, "Danh sách linh kiện điều chỉnh trống hoặc tham số không hợp lệ.", 0};
         }
         const Table* adjTbl = db->getTable("adjustment_movement");
         const Table* detTbl = db->getTable("adjust_movement_detail");
@@ -2248,15 +2255,15 @@ namespace user_update
         const Table* histTbl = db->getTable("status_history");
 
         if (!adjTbl || !detTbl || !prodTbl || !unitTbl || !histTbl) {
-            return OperationResult{false, "Các bảng dữ liệu điều chuyển không đầy đủ.", 0};
+            return OperationResult{false, "Dữ liệu phiếu điều chỉnh không đầy đủ.", 0};
         }
 
         const Record* adjRec = adjTbl->getRecordById(adjustId);
-        if (!adjRec) return OperationResult{false, "Không tìm thấy phiếu điều chuyển ID " + std::to_string(adjustId), 0};
+        if (!adjRec) return OperationResult{false, "Không tìm thấy phiếu điều chỉnh tương ứng.", 0};
 
         std::string adjStatus = std::get<std::string>(adjRec->get("status"));
         if (adjStatus == "COMPLETED" || adjStatus == "CANCELLED") {
-            return OperationResult{false, "Phiếu điều chuyển đã ở trạng thái " + schema_i18n::statusVi(adjStatus) + ", không thể thực hiện.", 0};
+            return OperationResult{false, "Phiếu điều chỉnh đã ở trạng thái " + schema_i18n::statusVi(adjStatus) + ", không thể thực hiện.", 0};
         }
 
         // Group staged units by detailId
@@ -2278,14 +2285,14 @@ namespace user_update
         if (!activeCheckCode.empty()) {
             return OperationResult{
                 false,
-                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang nằm trong đợt kiểm kê [" + activeCheckCode +
-                "] chưa hoàn tất/hủy. Tạm khóa điều chuyển trạng thái cho tới khi đợt kiểm kê kết thúc.",
+                "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang thuộc đợt kiểm kê [" + activeCheckCode +
+                "] chưa kết thúc. Tạm khóa điều chỉnh trạng thái cho tới khi đợt kiểm kê kết thúc.",
                 0
             };
         }
 
         if (manageTransaction && !db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         auto failRollback = [&](const OperationResult& err) -> OperationResult {
@@ -2308,7 +2315,7 @@ namespace user_update
                          ? std::get<int>(det.get("actual_quantity")) : 0;
 
             if (curAct + static_cast<int>(serials.size()) > adjQty) {
-                return failRollback(OperationResult{false, "Số lượng linh kiện chuyển vượt quá kế hoạch đã khai báo cho sản phẩm ID " + std::to_string(pid), 0});
+                return failRollback(OperationResult{false, "Số lượng linh kiện chuyển vượt quá kế hoạch đã khai báo cho sản phẩm [" + getProductCodeStr(db, pid) + "].", 0});
             }
 
             int movedForLine = 0;
@@ -2328,7 +2335,7 @@ namespace user_update
                 }
 
                 if (uPid != pid) {
-                    return failRollback(OperationResult{false, "Linh kiện " + sn + " không thuộc sản phẩm ID " + std::to_string(pid), 0});
+                    return failRollback(OperationResult{false, "Linh kiện " + sn + " không thuộc sản phẩm [" + getProductCodeStr(db, pid) + "].", 0});
                 }
                 if (uSt != fromSt) {
                     return failRollback(OperationResult{false, "Linh kiện " + sn + " hiện có trạng thái '" + schema_i18n::statusVi(uSt) + "' thay vì '" + schema_i18n::statusVi(fromSt) + "'.", 0});
@@ -2407,7 +2414,7 @@ namespace user_update
         if (manageTransaction) {
             db->commit();
         }
-        return OperationResult{true, "Đã điều chuyển trạng thái cho " + std::to_string(stagedUnits.size()) + " linh kiện thành công!", totalAffected};
+        return OperationResult{true, "Đã điều chỉnh trạng thái cho " + std::to_string(stagedUnits.size()) + " linh kiện thành công!", totalAffected};
     }
 
     OperationResult executeAdjustmentMovementUnits(
@@ -2427,8 +2434,8 @@ namespace user_update
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         if (checkCode.empty()) return OperationResult{false, "Mã đợt kiểm kho tham chiếu không được để trống.", 0};
-        if (adjustedAt.empty()) return OperationResult{false, "Ngày điều chuyển không được để trống.", 0};
-        if (entries.empty()) return OperationResult{false, "Danh sách linh kiện cần điều chuyển trạng thái không được để trống.", 0};
+        if (adjustedAt.empty()) return OperationResult{false, "Ngày điều chỉnh không được để trống.", 0};
+        if (entries.empty()) return OperationResult{false, "Danh sách linh kiện cần điều chỉnh trạng thái không được để trống.", 0};
 
         const Table* chkTbl = db->getTable("inventory_check");
         const Table* cqTbl = db->getTable("inventory_check_quantity");
@@ -2436,7 +2443,7 @@ namespace user_update
         const Table* detTbl = db->getTable("adjust_movement_detail");
         const Table* prodTbl = db->getTable("product");
         if (!chkTbl || !cqTbl || !adjTbl || !detTbl || !prodTbl) {
-            return OperationResult{false, "Các bảng dữ liệu liên quan đến điều chuyển không đầy đủ.", 0};
+            return OperationResult{false, "Dữ liệu phiếu điều chỉnh không đầy đủ.", 0};
         }
 
         TableView chkRecs = chkTbl->view("check_code", Value(checkCode));
@@ -2447,10 +2454,10 @@ namespace user_update
         std::string chkSt = chkRec.has("status") && std::holds_alternative<std::string>(chkRec.get("status"))
                           ? std::get<std::string>(chkRec.get("status")) : "";
         if (chkSt != "COMPLETED") {
-            return OperationResult{false, "Chỉ được tạo phiếu điều chuyển sau khi đợt kiểm kho [" + checkCode + "] đã hoàn thành.", 0};
+            return OperationResult{false, "Chỉ được tạo phiếu điều chỉnh sau khi đợt kiểm kê [" + checkCode + "] đã hoàn thành.", 0};
         }
         if (!adjTbl->view("source_code", Value(checkCode)).empty()) {
-            return OperationResult{false, "Đợt kiểm kho [" + checkCode + "] đã được tạo phiếu điều chuyển trước đó.", 0};
+            return OperationResult{false, "Đợt kiểm kê [" + checkCode + "] đã được tạo phiếu điều chỉnh trước đó.", 0};
         }
 
         int chkId = std::get<int>(chkRec.get("check_id"));
@@ -2475,7 +2482,7 @@ namespace user_update
         for (size_t i = 0; i < entries.size(); ++i) {
             const auto& ent = entries[i];
             if (ent.productId <= 0 || !prodTbl->getRecordById(ent.productId)) {
-                return OperationResult{false, "Sản phẩm ID " + std::to_string(ent.productId) + " không tồn tại trong danh mục.", 0};
+                return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
             if (!allowedPids.contains(ent.productId)) {
                 return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, ent.productId) + "] không thuộc phạm vi đợt kiểm kho " + checkCode + ".", 0};
@@ -2490,7 +2497,7 @@ namespace user_update
                 return OperationResult{false, "Trạng thái đích '" + schema_i18n::statusVi(ent.toStatus) + "' không hợp lệ.", 0};
             }
             if (ent.serial.empty()) {
-                return OperationResult{false, "Mã serial cần điều chuyển không được để trống.", 0};
+                return OperationResult{false, "Mã serial cần điều chỉnh không được để trống.", 0};
             }
 
             if (!seenPids.contains(ent.productId)) {
@@ -2513,13 +2520,13 @@ namespace user_update
         int conflictPid = 0;
         std::string activeChk = user_query::find_active_inventory_check_for_products(db, orderedPids, conflictPid);
         if (!activeChk.empty()) {
-            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang nằm trong đợt kiểm kê [" + activeChk + "] chưa hoàn tất/hủy.", 0};
+            return OperationResult{false, "Sản phẩm [" + getProductCodeStr(db, conflictPid) + "] đang thuộc đợt kiểm kê [" + activeChk + "] chưa kết thúc.", 0};
         }
 
         std::string adjCode = user_create::generateUniqueAdjustCode(db, "STOCKTAKE_DIFF");
 
         if (!db->beginTransaction()) {
-            return OperationResult{false, "Không thể bắt đầu giao dịch CSDL.", 0};
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
         Record adjRec;
@@ -2534,7 +2541,7 @@ namespace user_update
         if (!rAdj) { db->rollback(); return rAdj; }
 
         auto adjView = adjTbl->view("adjust_code", Value(adjCode));
-        if (adjView.empty()) { db->rollback(); return OperationResult{false, "Không thể tìm lại phiếu điều chuyển vừa tạo.", 0}; }
+        if (adjView.empty()) { db->rollback(); return OperationResult{false, "Không thể tìm lại phiếu điều chỉnh vừa tạo.", 0}; }
         int adjId = std::get<int>((*adjView.begin()).get("adjust_id"));
 
         for (size_t gIdx = 0; gIdx < groups.size(); ++gIdx) {
@@ -2576,7 +2583,7 @@ namespace user_update
         db->commit();
         return OperationResult{
             true,
-            "Đã tạo phiếu điều chuyển trạng thái [" + adjCode + "] và cập nhật kho thành công " + std::to_string(entries.size()) + " linh kiện!",
+            "Đã tạo phiếu điều chỉnh trạng thái [" + adjCode + "] và cập nhật kho thành công " + std::to_string(entries.size()) + " linh kiện!",
             rExec.affectedCount
         };
     }
