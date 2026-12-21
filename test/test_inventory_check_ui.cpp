@@ -1708,7 +1708,8 @@ int main(int argc, char* argv[]) {
                 QString::fromStdString(d1Code), QString::fromStdString(in14Code), "2026-11-22", "", "PENDING");
             auto* cb = ldlg.findChild<QComboBox*>();
             assert(cb && comboHasData(cb, "PENDING") && comboHasData(cb, "RECEIVING") &&
-                   comboHasData(cb, "COMPLETED") && comboHasData(cb, "CANCELLED"));
+                   !comboHasData(cb, "COMPLETED") && comboHasData(cb, "CANCELLED"));
+            assert(!user_update::updateRecord(&db, "delivery", d1Id, {"status"}, {Value(std::string("COMPLETED"))}).success);
             assert(user_update::updateRecord(&db, "delivery", d1Id, {"status"}, {Value(std::string("RECEIVING"))}).success);
             assert(user_query::get_order_status_by_code(&db, in14Code, true) == "PROCESSING");
             ldlg.close();
@@ -1818,6 +1819,25 @@ int main(int argc, char* argv[]) {
             int out14Id = (*out14View.begin()).has("outbound_trainsaction_id")
                 ? std::get<int>((*out14View.begin()).get("outbound_trainsaction_id"))
                 : std::get<int>((*out14View.begin()).get("outbound_transaction_id"));
+
+            // PENDING shipment must NOT allow jumping straight to COMPLETED
+            int firstShipId = 0;
+            std::string firstShipCode;
+            for (const auto& sr : shipTbl->view("outbound_transaction_id", Value(out14Id))) {
+                firstShipId = std::get<int>(sr.get("shipment_id"));
+                firstShipCode = std::get<std::string>(sr.get("shipment_code"));
+                break;
+            }
+            assert(firstShipId > 0);
+            {
+                LogisticsUpdateDialog sdlg(HubType::OUTBOUND, &db, firstShipId,
+                    QString::fromStdString(firstShipCode), QString::fromStdString(out14Code), "2026-11-22", "", "PENDING");
+                auto* scb = sdlg.findChild<QComboBox*>();
+                assert(scb && comboHasData(scb, "PENDING") && comboHasData(scb, "PICKING") &&
+                       !comboHasData(scb, "COMPLETED") && comboHasData(scb, "CANCELLED"));
+                assert(!user_update::updateRecord(&db, "shipment", firstShipId, {"status"}, {Value(std::string("COMPLETED"))}).success);
+                sdlg.close();
+            }
 
             assert(user_update::updateTransactionStatus(&db, "outbound_transaction", out14Id, "CANCELLED").success);
             int shipCount = 0;

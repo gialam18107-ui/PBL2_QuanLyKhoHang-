@@ -304,6 +304,9 @@ namespace user_update
                     if (newDelSt == "PENDING" && oldDelSt != "PENDING") {
                         return OperationResult{false, "Không thể chuyển ngược trạng thái đợt nhận hàng về Chờ xử lý.", 0};
                     }
+                    if (newDelSt == "COMPLETED" && oldDelSt != "RECEIVING" && oldDelSt != "COMPLETED" && oldDelSt != "completed") {
+                        return OperationResult{false, "Chỉ được hoàn thành đợt nhận hàng khi đợt đang ở trạng thái Đang nhận hàng.", 0};
+                    }
                     if (newDelSt == "CANCELLED") {
                         if (oldDelSt != "PENDING") {
                             return OperationResult{false, "Chỉ được phép hủy đợt nhận hàng khi đợt đang ở trạng thái Chờ xử lý.", 0};
@@ -387,6 +390,9 @@ namespace user_update
                     }
                     if (newShipSt == "PENDING" && oldShipSt != "PENDING") {
                         return OperationResult{false, "Không thể chuyển ngược trạng thái đợt xuất hàng về Chờ xử lý.", 0};
+                    }
+                    if (newShipSt == "COMPLETED" && oldShipSt != "PICKING" && oldShipSt != "COMPLETED" && oldShipSt != "completed") {
+                        return OperationResult{false, "Chỉ được hoàn thành đợt xuất hàng khi đợt đang ở trạng thái Đang lấy hàng.", 0};
                     }
                     if (newShipSt == "CANCELLED") {
                         if (oldShipSt != "PENDING") {
@@ -1249,7 +1255,7 @@ namespace user_update
         if (manageTransaction) {
             db->commit();
         }
-        return OperationResult{true, "Đã xuất " + std::to_string(entries.size()) + " linh kiện cho đợt xuất " + std::to_string(shipmentId) + " thành công!", totalAffected};
+        return OperationResult{true, "Đã xuất " + std::to_string(entries.size()) + " linh kiện cho đợt xuất này thành công!", totalAffected};
     }
 
     OperationResult dispatchUnitsForShipmentBatch(

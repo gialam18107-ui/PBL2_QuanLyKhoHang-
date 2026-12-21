@@ -85,7 +85,7 @@ void TransactionHubWidget::setupFilterUI(QVBoxLayout* mainLayout)
     filterColumnCombo->setMinimumWidth(210);
     filterColumnCombo->setStyleSheet(
         "QComboBox {"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  border: 1px solid #cbd5e1;"
         "  border-radius: 6px;"
         "  background-color: #f8fafc;"
@@ -112,7 +112,7 @@ void TransactionHubWidget::setupFilterUI(QVBoxLayout* mainLayout)
     filterExactInput->setMinimumWidth(220);
     filterExactInput->setStyleSheet(
         "QLineEdit {"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  border: 1px solid #cbd5e1;"
         "  border-radius: 6px;"
         "  background-color: #ffffff;"
@@ -175,7 +175,7 @@ void TransactionHubWidget::setupFilterUI(QVBoxLayout* mainLayout)
     filterSelectCombo->setMinimumWidth(220);
     filterSelectCombo->setStyleSheet(
         "QComboBox {"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  border: 1px solid #cbd5e1;"
         "  border-radius: 6px;"
         "  background-color: #ffffff;"
@@ -245,7 +245,7 @@ void TransactionHubWidget::setupFilterUI(QVBoxLayout* mainLayout)
 void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
 {
     auto* controlsLayout = new QHBoxLayout();
-    controlsLayout->setSpacing(6);
+    controlsLayout->setSpacing(4);
 
     searchInput = new QLineEdit(this);
     searchInput->setPlaceholderText("🔍 Tìm nhanh trên bảng...");
@@ -254,7 +254,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
     searchInput->setMaximumWidth(280);
     searchInput->setStyleSheet(
         "QLineEdit {"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  border: 1px solid #cbd5e1;"
         "  border-radius: 6px;"
         "  background-color: #ffffff;"
@@ -265,16 +265,16 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
     );
 
     countLabel = new QLabel(this);
-    countLabel->setStyleSheet("font-size: 12px; color: #64748b; font-weight: 500;");
+    countLabel->setStyleSheet("font-size: 13px; font-weight: 500; color: #475569;");
 
     refreshBtn = new QPushButton("🔄 Làm mới", this);
     refreshBtn->setCursor(Qt::PointingHandCursor);
     refreshBtn->setStyleSheet(
         "QPushButton {"
-        "  background-color: #f8fafc;"
+        "  background-color: #f1f5f9;"
         "  border: 1px solid #cbd5e1;"
         "  border-radius: 6px;"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  font-size: 13px;"
         "  color: #334155;"
         "}"
@@ -289,7 +289,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #10b981;"
         "  border: none;"
         "  border-radius: 6px;"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  font-size: 13px;"
         "  color: #ffffff;"
         "  font-weight: 500;"
@@ -305,7 +305,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #f1f5f9;"
         "  border: 1px solid #cbd5e1;"
         "  border-radius: 6px;"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  font-size: 13px;"
         "  font-weight: 500;"
         "  color: #475569;"
@@ -320,14 +320,14 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
     controlsLayout->addWidget(searchInput);
     controlsLayout->addWidget(countLabel);
     controlsLayout->addStretch();
-    createOrderBtn = new QPushButton(hubType == HubType::INBOUND ? "➕ Tạo Đơn Nhập" : "➕ Tạo Đơn Xuất", this);
+    createOrderBtn = new QPushButton(hubType == HubType::INBOUND ? "➕ Tạo đơn nhập" : "➕ Tạo đơn xuất", this);
     createOrderBtn->setCursor(Qt::PointingHandCursor);
     createOrderBtn->setStyleSheet(
         "QPushButton {"
         "  background-color: #2563eb;"
         "  border: none;"
         "  border-radius: 6px;"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
         "  color: #ffffff;"
@@ -345,7 +345,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #0284c7;"
         "  border: none;"
         "  border-radius: 6px;"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
         "  color: #ffffff;"
@@ -355,20 +355,20 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
     );
     connect(addLogisticsBatchBtn, &QPushButton::clicked, [this]() { onAddLogisticsBatchClicked(); });
 
-    updateOrderStatusBtn = new QPushButton("✏️ Cập nhật TT Đơn", this);
+    updateOrderStatusBtn = new QPushButton("✏️ Cập nhật trạng thái", this);
     updateOrderStatusBtn->setCursor(Qt::PointingHandCursor);
     updateOrderStatusBtn->setStyleSheet(
         "QPushButton {"
-        "  background-color: #eff6ff;"
-        "  border: 1px solid #93c5fd;"
+        "  background-color: #fffbeb;"
+        "  border: 1px solid #fcd34d;"
         "  border-radius: 6px;"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
-        "  color: #1d4ed8;"
+        "  color: #b45309;"
         "}"
-        "QPushButton:hover { background-color: #dbeafe; }"
-        "QPushButton:pressed { background-color: #bfdbfe; }"
+        "QPushButton:hover { background-color: #fef3c7; }"
+        "QPushButton:pressed { background-color: #fde68a; }"
     );
     connect(updateOrderStatusBtn, &QPushButton::clicked, [this]() { onUpdateOrderStatusClicked(); });
 
@@ -379,7 +379,7 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
         "  background-color: #f0fdf4;"
         "  border: 1px solid #86efac;"
         "  border-radius: 6px;"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
         "  color: #15803d;"
@@ -389,28 +389,28 @@ void TransactionHubWidget::setupToolbarUI(QVBoxLayout* mainLayout)
     );
     connect(editOrderNoteBtn, &QPushButton::clicked, [this]() { onEditOrderNoteClicked(); });
 
-    inspectOrderBtn = new QPushButton("🔍 Chi tiết đơn", this);
+    inspectOrderBtn = new QPushButton("🔍 Xem chi tiết", this);
     inspectOrderBtn->setCursor(Qt::PointingHandCursor);
     inspectOrderBtn->setStyleSheet(
         "QPushButton {"
-        "  background-color: #fffbeb;"
-        "  border: 1px solid #fcd34d;"
+        "  background-color: #eff6ff;"
+        "  border: 1px solid #93c5fd;"
         "  border-radius: 6px;"
-        "  padding: 5px 10px;"
+        "  padding: 5px 8px;"
         "  font-size: 13px;"
         "  font-weight: 600;"
-        "  color: #b45309;"
+        "  color: #1d4ed8;"
         "}"
-        "QPushButton:hover { background-color: #fef3c7; }"
-        "QPushButton:pressed { background-color: #fde68a; }"
+        "QPushButton:hover { background-color: #dbeafe; }"
+        "QPushButton:pressed { background-color: #bfdbfe; }"
     );
     connect(inspectOrderBtn, &QPushButton::clicked, [this]() { onInspectOrderClicked(); });
 
     controlsLayout->addWidget(createOrderBtn);
     controlsLayout->addWidget(addLogisticsBatchBtn);
+    controlsLayout->addWidget(inspectOrderBtn);
     controlsLayout->addWidget(updateOrderStatusBtn);
     controlsLayout->addWidget(editOrderNoteBtn);
-    controlsLayout->addWidget(inspectOrderBtn);
     controlsLayout->addWidget(refreshBtn);
     controlsLayout->addWidget(exportBtn);
     controlsLayout->addWidget(btnMaxMaster);

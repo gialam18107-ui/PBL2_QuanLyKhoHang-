@@ -2882,18 +2882,10 @@ void MainWindow::setupCrudWiring()
                     }
                 }
             },
-            "➕ Tạo đợt kiểm kho",
-            "🔍 Kiểm kê chi tiết",
+            "➕ Tạo đợt kiểm kê",
+            "🔍 Xem chi tiết",
             "❌ Hủy đợt"
         );
-        inventoryCheckWidget->setExtraAction("📋 Xem chi tiết SL", [this](const Record& rec) {
-            int chkId = rec.has("check_id") && holds_alternative<int>(rec.get("check_id")) ? get<int>(rec.get("check_id")) : 0;
-            if (chkId <= 0) return;
-            selectWarehouseQuery(12);
-            Vector<Record> results;
-            user_query::inventory_check_quantity_query(db, chkId, results);
-            inventoryCheckQuantityWidget->setData(results);
-        });
     }
 
     // --------------------------------------------------------
@@ -2916,39 +2908,38 @@ void MainWindow::setupCrudWiring()
                     notifyDataChanged("Đã thực hiện điều chỉnh trạng thái linh kiện");
                 }
             },
-            nullptr,
+            [this](const Record& rec) {
+                int adjId = rec.has("adjust_id") && holds_alternative<int>(rec.get("adjust_id")) ? get<int>(rec.get("adjust_id")) : 0;
+                if (adjId <= 0 || !db) return;
+                QString adjCode = rec.has("adjust_code") && holds_alternative<std::string>(rec.get("adjust_code"))
+                                ? QString::fromStdString(get<std::string>(rec.get("adjust_code"))) : "";
+                std::string st = rec.has("status") && holds_alternative<std::string>(rec.get("status")) ? get<std::string>(rec.get("status")) : "";
+                if (st != "PENDING") {
+                    QMessageBox::warning(this, "Không thể hủy",
+                        QString("Chỉ có thể hủy phiếu điều chỉnh khi phiếu đang ở trạng thái %1 (hiện tại: %2).")
+                            .arg(UiLocalization::localizeStatus("PENDING"), UiLocalization::localizeStatus(QString::fromStdString(st))));
+                    return;
+                }
+                auto rep = QMessageBox::question(
+                    this, "Xác nhận hủy phiếu",
+                    QString("Bạn có chắc chắn muốn HỦY phiếu điều chỉnh đang chọn không?\n\nSau khi hủy, phiếu sẽ chuyển sang trạng thái %1 và đóng vĩnh viễn.")
+                        .arg(UiLocalization::localizeStatus("CANCELLED")),
+                    QMessageBox::Yes | QMessageBox::No
+                );
+                if (rep != QMessageBox::Yes) return;
+                OperationResult res = user_update::cancelAdjustmentMovement(db, adjId);
+                if (!res.success) {
+                    QMessageBox::critical(this, "Lỗi hủy phiếu", QString::fromStdString(res.message));
+                    return;
+                }
+                notifyDataChanged(!adjCode.isEmpty()
+                    ? QString("Đã hủy phiếu điều chỉnh [%1]").arg(adjCode)
+                    : QString("Đã hủy phiếu điều chỉnh"));
+            },
             "➕ Tạo phiếu điều chỉnh",
-            "🔍 Xem chi tiết && Thực hiện",
-            ""
+            "🔍 Xem chi tiết",
+            "❌ Hủy phiếu"
         );
-        adjustmentMovementWidget->setExtraAction("❌ Hủy phiếu", [this](const Record& rec) {
-            int adjId = rec.has("adjust_id") && holds_alternative<int>(rec.get("adjust_id")) ? get<int>(rec.get("adjust_id")) : 0;
-            if (adjId <= 0 || !db) return;
-            QString adjCode = rec.has("adjust_code") && holds_alternative<std::string>(rec.get("adjust_code"))
-                            ? QString::fromStdString(get<std::string>(rec.get("adjust_code"))) : "";
-            std::string st = rec.has("status") && holds_alternative<std::string>(rec.get("status")) ? get<std::string>(rec.get("status")) : "";
-            if (st != "PENDING") {
-                QMessageBox::warning(this, "Không thể hủy",
-                    QString("Chỉ có thể hủy phiếu điều chỉnh khi phiếu đang ở trạng thái %1 (hiện tại: %2).")
-                        .arg(UiLocalization::localizeStatus("PENDING"), UiLocalization::localizeStatus(QString::fromStdString(st))));
-                return;
-            }
-            auto rep = QMessageBox::question(
-                this, "Xác nhận hủy phiếu",
-                QString("Bạn có chắc chắn muốn HỦY phiếu điều chỉnh đang chọn không?\n\nSau khi hủy, phiếu sẽ chuyển sang trạng thái %1 và đóng vĩnh viễn.")
-                    .arg(UiLocalization::localizeStatus("CANCELLED")),
-                QMessageBox::Yes | QMessageBox::No
-            );
-            if (rep != QMessageBox::Yes) return;
-            OperationResult res = user_update::cancelAdjustmentMovement(db, adjId);
-            if (!res.success) {
-                QMessageBox::critical(this, "Lỗi hủy phiếu", QString::fromStdString(res.message));
-                return;
-            }
-            notifyDataChanged(!adjCode.isEmpty()
-                ? QString("Đã hủy phiếu điều chỉnh [%1]").arg(adjCode)
-                : QString("Đã hủy phiếu điều chỉnh"));
-        });
     }
 
     // Quick Toggle Selling Status (Rule 4.2: product.is_sold)

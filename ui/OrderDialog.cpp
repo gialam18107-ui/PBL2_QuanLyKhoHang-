@@ -2076,7 +2076,7 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
 
     QStringList statuses;
     if (currentStatus == "PENDING") {
-        statuses << "PENDING" << activeSt << "COMPLETED";
+        statuses << "PENDING" << activeSt;
         if (!hasActualLogisticsProgress) {
             statuses << "CANCELLED";
         }
@@ -2136,7 +2136,15 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
     mainLayout->addWidget(group);
 
     bool isCompleted = (initialStatusStr == "COMPLETED" || initialStatusStr == "CANCELLED");
-    if (isCompleted) {
+    if (initialStatusStr == "PENDING") {
+        QString pendingTip = (hubType == HubType::INBOUND)
+            ? "ℹ️ Đợt đang ở trạng thái Chờ xử lý. Vui lòng chuyển sang <b>Đang nhận hàng</b> (hoặc quét nhận linh kiện) trước khi hoàn thành, hoặc chọn <b>Đã hủy</b> nếu không thực hiện."
+            : "ℹ️ Đợt đang ở trạng thái Chờ xử lý. Vui lòng chuyển sang <b>Đang lấy hàng</b> (hoặc xuất linh kiện) trước khi hoàn thành, hoặc chọn <b>Đã hủy</b> nếu không thực hiện.";
+        auto* infoLbl = new QLabel(pendingTip, this);
+        infoLbl->setStyleSheet("background-color: #eff6ff; border: 1px solid #bfdbfe; border-left: 4px solid #3b82f6; border-radius: 6px; padding: 8px 12px; font-size: 12px; color: #1e40af;");
+        infoLbl->setWordWrap(true);
+        mainLayout->addWidget(infoLbl);
+    } else if (isCompleted) {
         QString batchLabel = (hubType == HubType::INBOUND) ? "Đợt nhận hàng" : "Đợt xuất hàng";
         auto* warnLbl = new QLabel(
             QString("🔒 <b>%1 đã ở trạng thái [%2].</b><br>Toàn bộ thông tin và trạng thái đợt này đã bị khóa vĩnh viễn.")
@@ -2190,10 +2198,30 @@ void LogisticsUpdateDialog::onSave()
 
     // Rule 4.5: Prompt confirmation popup before transitioning to COMPLETED
     if (newStatus == "COMPLETED") {
+        int batchPlanQty = 0;
+        int batchActQty = 0;
+        if (db) {
+            const Table* detTbl = db->getTable(hubType == HubType::INBOUND ? "delivery_detail" : "shipment_detail");
+            std::string fkCol = (hubType == HubType::INBOUND) ? "delivery_id" : "shipment_id";
+            if (detTbl) {
+                for (const auto& dr : detTbl->view(fkCol, Value(logId))) {
+                    if (dr.has("quantity") && std::holds_alternative<int>(dr.get("quantity"))) {
+                        batchPlanQty += std::get<int>(dr.get("quantity"));
+                    }
+                    if (dr.has("actual_quantity") && std::holds_alternative<int>(dr.get("actual_quantity"))) {
+                        batchActQty += std::get<int>(dr.get("actual_quantity"));
+                    }
+                }
+            }
+        }
+        bool isUnder = (batchPlanQty > 0 && batchActQty < batchPlanQty);
         CompletionConfirmationDialog confirmDlg(
             batchCodeStr,
             (hubType == HubType::INBOUND ? "đợt nhận hàng" : "đợt xuất hàng"),
-            this
+            this,
+            isUnder,
+            batchActQty,
+            batchPlanQty
         );
         if (confirmDlg.exec() != QDialog::Accepted) {
             return;
@@ -6423,22 +6451,96 @@ void UnitEntryDialog::onDirectSerialEntered()
         if (candidates.size() == 1) {
             itemIdx = candidates[0];
         } else {
-            QStringList prodOptions;
-            for (int cIdx : candidates) {
-                int remCount = batchItems[cIdx].batchQty - (batchItems[cIdx].actualQty + getPendingCountForProduct(batchItems[cIdx].productId));
-                prodOptions << QString("[%1] %2 (Còn thiếu: %3)")
-                    .arg(batchItems[cIdx].productCode, batchItems[cIdx].productName)
-                    .arg(remCount);
-            }
-            bool ok = false;
-            QString chosen = QInputDialog::getItem(
-                this, "Chọn sản phẩm",
-                QString("Serial mới [%1] thuộc sản phẩm nào trong đợt?").arg(inputSn),
-                prodOptions, 0, false, &ok
+            QDialog promptDlg(this);
+            promptDlg.setWindowTitle("Chọn sản phẩm cho Serial mới");
+            promptDlg.resize(860, 520);
+            promptDlg.setMinimumSize(760, 460);
+            promptDlg.setStyleSheet(commonDialogStyleSheet());
+
+            auto* pLayout = new QVBoxLayout(&promptDlg);
+            pLayout->setContentsMargins(12, 12, 12, 12);
+            pLayout->setSpacing(10);
+
+            auto* pLabel = new QLabel(
+                QString("Mã Serial mới <b>[%1]</b> chưa tồn tại trong hệ thống kho. "
+                        "Vui lòng chọn sản phẩm thuộc đợt nhận hàng này (chỉ hiển thị sản phẩm còn thiếu số lượng):")
+                    .arg(inputSn),
+                &promptDlg
             );
-            if (!ok || chosen.isEmpty()) return;
-            int chosenIdx = prodOptions.indexOf(chosen);
-            if (chosenIdx >= 0) itemIdx = candidates[chosenIdx];
+            pLabel->setWordWrap(true);
+            pLabel->setStyleSheet("font-size: 13px; color: #1e293b;");
+            pLayout->addWidget(pLabel);
+
+            auto* prodPicker = new ProductPickerWidget(db, false, &promptDlg);
+            Vector<int> allowedPids;
+            for (int cIdx : candidates) {
+                allowedPids.push_back(batchItems[cIdx].productId);
+            }
+            prodPicker->setAllowedProductIds(allowedPids);
+            pLayout->addWidget(prodPicker, 1);
+
+            auto* batchHintLbl = new QLabel(&promptDlg);
+            batchHintLbl->setWordWrap(true);
+            batchHintLbl->setStyleSheet(
+                "background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px;"
+                "padding: 7px 12px; font-size: 12.5px; color: #334155;"
+            );
+            pLayout->addWidget(batchHintLbl);
+
+            auto updateBatchHint = [this, batchHintLbl, &candidates](const Record& rec) {
+                int pid = ProductPickerWidget::recInt(rec, "product_id", 0);
+                for (int cIdx : candidates) {
+                    if (batchItems[cIdx].productId == pid) {
+                        const auto& bi = batchItems[cIdx];
+                        int curDone = bi.actualQty + getPendingCountForProduct(bi.productId);
+                        int missing = std::max(0, bi.batchQty - curDone);
+                        batchHintLbl->setText(
+                            QString("📦 <b>[%1] %2</b> &nbsp;|&nbsp; Kế hoạch đợt: <b>%3</b> &nbsp;|&nbsp; "
+                                    "Đã nhận & chờ lưu: <b>%4</b> &nbsp;|&nbsp; Còn thiếu: <b style='color:#dc2626;'>%5</b>")
+                                .arg(bi.productCode, bi.productName)
+                                .arg(bi.batchQty).arg(curDone).arg(missing)
+                        );
+                        return;
+                    }
+                }
+                batchHintLbl->setText("Chọn một sản phẩm ở danh sách trên để xem tiến độ trong đợt nhận hàng.");
+            };
+            prodPicker->onSelectionChanged = updateBatchHint;
+            prodPicker->onQuickAddRequested = [&promptDlg, prodPicker](const Record&, bool) {
+                if (prodPicker->hasSelection()) promptDlg.accept();
+            };
+            updateBatchHint(prodPicker->getSelectedProduct());
+
+            auto* btnRow = new QHBoxLayout();
+            btnRow->addStretch();
+            auto* btnOk = new QPushButton("✅ Chọn sản phẩm này", &promptDlg);
+            btnOk->setCursor(Qt::PointingHandCursor);
+            btnOk->setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 600; padding: 7px 16px; border-radius: 6px; border: none;");
+            btnOk->setAutoDefault(false);
+            btnOk->setDefault(false);
+            auto* btnCancel = new QPushButton("Hủy", &promptDlg);
+            btnCancel->setCursor(Qt::PointingHandCursor);
+            btnCancel->setStyleSheet("background-color: #f1f5f9; color: #334155; font-weight: 500; padding: 7px 16px; border-radius: 6px; border: 1px solid #cbd5e1;");
+            btnCancel->setAutoDefault(false);
+            btnCancel->setDefault(false);
+            btnRow->addWidget(btnOk);
+            btnRow->addWidget(btnCancel);
+            pLayout->addLayout(btnRow);
+
+            connect(btnOk, &QPushButton::clicked, &promptDlg, [&promptDlg, prodPicker]() {
+                if (prodPicker->hasSelection()) promptDlg.accept();
+            });
+            connect(btnCancel, &QPushButton::clicked, &promptDlg, &QDialog::reject);
+
+            if (promptDlg.exec() != QDialog::Accepted || !prodPicker->hasSelection()) return;
+
+            int chosenPid = ProductPickerWidget::recInt(prodPicker->getSelectedProduct(), "product_id", 0);
+            for (int cIdx : candidates) {
+                if (batchItems[cIdx].productId == chosenPid) {
+                    itemIdx = cIdx;
+                    break;
+                }
+            }
         }
 
         if (itemIdx < 0 || itemIdx >= static_cast<int>(batchItems.size())) return;

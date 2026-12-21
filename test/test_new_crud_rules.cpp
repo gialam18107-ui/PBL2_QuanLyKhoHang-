@@ -336,12 +336,21 @@ int main() {
          << " | Msg: " << rPremature.message << endl;
     assert(!rPremature.success);
 
-    // Complete child delivery first -> must auto-promote parent transaction from PENDING -> PROCESSING
-    OperationResult rCompDel = user_update::updateRecord(&db, "delivery", delId, {"status"}, {Value(std::string("COMPLETED"))});
-    assert(rCompDel.success);
+    // Cannot jump straight from PENDING -> COMPLETED on a delivery batch
+    OperationResult rSkipDel = user_update::updateRecord(&db, "delivery", delId, {"status"}, {Value(std::string("COMPLETED"))});
+    cout << "  - Premature delivery PENDING -> COMPLETED: " << (rSkipDel.success ? "FAILED" : "REJECTED (EXPECTED)")
+         << " | Msg: " << rSkipDel.message << endl;
+    assert(!rSkipDel.success);
+
+    // Move delivery PENDING -> RECEIVING (auto-promotes parent to PROCESSING), then RECEIVING -> COMPLETED
+    OperationResult rRecvDel = user_update::updateRecord(&db, "delivery", delId, {"status"}, {Value(std::string("RECEIVING"))});
+    assert(rRecvDel.success);
     const Record* promoParent = inTxnTbl->getRecordById(inTxnId);
     assert(promoParent && safeGetString(*promoParent, "status") == "PROCESSING");
-    cout << "  - Child delivery COMPLETED auto-promoted parent to PROCESSING.\n";
+    cout << "  - Child delivery RECEIVING auto-promoted parent to PROCESSING.\n";
+
+    OperationResult rCompDel = user_update::updateRecord(&db, "delivery", delId, {"status"}, {Value(std::string("COMPLETED"))});
+    assert(rCompDel.success);
 
     // Now parent is PROCESSING and all child deliveries are terminal -> COMPLETED succeeds (even under-fulfilled)
     OperationResult rConfirmTxn = user_update::updateTransactionStatus(&db, "inbound_transaction", inTxnId, "COMPLETED");
