@@ -26,6 +26,7 @@
 
 #include "database/Database.h"
 #include "schema/UserCreate.h"
+#include "ui/ProductPickerWidget.h"
 #include "ui/TransactionHubWidget.h"
 
 /**
@@ -114,14 +115,14 @@ private:
     QDateEdit* expectedDateEdit = nullptr;
     QLineEdit* noteEdit = nullptr;
 
-    QComboBox* productCombo = nullptr;
+    ProductPickerWidget* productPicker = nullptr;
     QSpinBox* quantitySpin = nullptr;
     QPushButton* addItemBtn = nullptr;
     QLabel* productStockHintLabel = nullptr;
     QTableWidget* itemsTable = nullptr;
     QLabel* itemsSummaryLabel = nullptr;
 
-    void updateProductStockHint(int idx);
+    void updateProductStockHint(const user_query::PickerProductInfo& info);
 
 
     // Logistics allocation controls (Rule 4.3)

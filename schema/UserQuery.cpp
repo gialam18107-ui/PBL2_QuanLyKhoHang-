@@ -3174,4 +3174,185 @@ bool get_unit_live_info_by_serial(
 	return false;
 }
 
+static PickerProductInfo buildPickerProductInfo(const Record& r) {
+	PickerProductInfo info;
+	info.productId = safeGetInt(r, "product_id", 0);
+	info.productCode = safeGetStr(r, "product_code");
+	info.productName = safeGetStr(r, "product_name");
+	info.sku = safeGetStr(r, "sku");
+	info.barcode = safeGetStr(r, "barcode");
+	info.brand = safeGetStr(r, "brand");
+	info.category = safeGetStr(r, "category");
+	info.availQty = safeGetInt(r, "available_quantity", safeGetInt(r, "available_quan", 0));
+	info.warrantyQty = safeGetInt(r, "warranty_quantity", safeGetInt(r, "warranty_quan", 0));
+	info.scrappedQty = safeGetInt(r, "scrapped_quantity", safeGetInt(r, "scrapped_quan", 0));
+	info.isSold = (r.has("is_sold") && holds_alternative<bool>(r.get("is_sold")))
+		? get<bool>(r.get("is_sold")) : true;
+	return info;
+}
+
+static string trimStr(const string& s) {
+	size_t start = 0;
+	while (start < s.size() && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n')) {
+		++start;
+	}
+	size_t end = s.size();
+	while (end > start && (s[end - 1] == ' ' || s[end - 1] == '\t' || s[end - 1] == '\r' || s[end - 1] == '\n')) {
+		--end;
+	}
+	return s.substr(start, end - start);
+}
+
+static string toUpperStr(const string& s) {
+	string out = s;
+	for (size_t i = 0; i < out.size(); ++i) {
+		if (out[i] >= 'a' && out[i] <= 'z') {
+			out[i] = static_cast<char>(out[i] - 'a' + 'A');
+		}
+	}
+	return out;
+}
+
+static void splitWhitespaceTokens(const string& lowerStr, Vector<string>& tokens) {
+	tokens.clear();
+	size_t i = 0;
+	while (i < lowerStr.size()) {
+		while (i < lowerStr.size() && (lowerStr[i] == ' ' || lowerStr[i] == '\t' || lowerStr[i] == '\r' || lowerStr[i] == '\n')) {
+			++i;
+		}
+		if (i >= lowerStr.size()) break;
+		size_t start = i;
+		while (i < lowerStr.size() && lowerStr[i] != ' ' && lowerStr[i] != '\t' && lowerStr[i] != '\r' && lowerStr[i] != '\n') {
+			++i;
+		}
+		tokens.push_back(lowerStr.substr(start, i - start));
+	}
+}
+
+bool search_products_for_picker(
+	Database* db,
+	const string& keyword,
+	const string& categoryFilter,
+	const string& brandFilter,
+	bool onlySold,
+	const Vector<int>& allowedProductIds,
+	Vector<PickerProductInfo>& results,
+	bool& outExactHashMatch
+) {
+	results.clear();
+	outExactHashMatch = false;
+	if (!db) return false;
+
+	const Table* prodTbl = db->getTable("product");
+	if (!prodTbl) return false;
+
+	const string key = trimStr(keyword);
+	const string cat = trimStr(categoryFilter);
+	const string br = trimStr(brandFilter);
+
+	bool hasAllowed = !allowedProductIds.empty();
+	HashMap<int, bool> allowedMap;
+	if (hasAllowed) {
+		for (size_t i = 0; i < allowedProductIds.size(); ++i) {
+			allowedMap[allowedProductIds[i]] = true;
+		}
+	}
+
+	auto passesFilters = [&](const PickerProductInfo& info) -> bool {
+		if (info.productId <= 0) return false;
+		if (onlySold && !info.isSold) return false;
+		if (!cat.empty() && toLowerStr(info.category) != toLowerStr(cat)) return false;
+		if (!br.empty() && toLowerStr(info.brand) != toLowerStr(br)) return false;
+		if (hasAllowed && !allowedMap.contains(info.productId)) return false;
+		return true;
+	};
+
+	// Stage 1: O(1) Hash Index exact lookup on product_code, barcode, sku
+	if (!key.empty()) {
+		const string keyUpper = toUpperStr(key);
+		auto tryExactCol = [&](const string& colName, const string& lookupVal) -> bool {
+			for (const auto& r : prodTbl->view(colName, Value(lookupVal))) {
+				PickerProductInfo info = buildPickerProductInfo(r);
+				if (passesFilters(info)) {
+					results.push_back(info);
+					outExactHashMatch = true;
+					return true;
+				}
+			}
+			return false;
+		};
+
+		if (tryExactCol("product_code", key)) return true;
+		if (keyUpper != key && tryExactCol("product_code", keyUpper)) return true;
+		if (tryExactCol("barcode", key)) return true;
+		if (tryExactCol("sku", key)) return true;
+		if (keyUpper != key && tryExactCol("sku", keyUpper)) return true;
+	}
+
+	// Stage 2: HashTree Index narrowing (category -> brand -> is_sold)
+	TableView source = !cat.empty()
+		? prodTbl->view("category", Value(cat))
+		: (!br.empty()
+			? prodTbl->view("brand", Value(br))
+			: (onlySold
+				? prodTbl->view("is_sold", Value(true))
+				: prodTbl->view()));
+
+	// Stage 3: Remaining predicates + multi-token live substring filter
+	Vector<string> tokens;
+	if (!key.empty()) {
+		splitWhitespaceTokens(toLowerStr(key), tokens);
+	}
+
+	for (const auto& r : source) {
+		PickerProductInfo info = buildPickerProductInfo(r);
+		if (!passesFilters(info)) continue;
+
+		if (!tokens.empty()) {
+			const string haystackName = toLowerStr(info.productName);
+			const string haystackCode = toLowerStr(info.productCode);
+			const string haystackSku = toLowerStr(info.sku);
+			const string haystackBarcode = toLowerStr(info.barcode);
+			bool allMatch = true;
+			for (size_t t = 0; t < tokens.size(); ++t) {
+				const string& tok = tokens[t];
+				if (haystackName.find(tok) == string::npos &&
+					haystackCode.find(tok) == string::npos &&
+					haystackSku.find(tok) == string::npos &&
+					haystackBarcode.find(tok) == string::npos) {
+					allMatch = false;
+					break;
+				}
+			}
+			if (!allMatch) continue;
+		}
+
+		results.push_back(info);
+	}
+
+	return !results.empty();
+}
+
+void get_all_category_names(Database* db, Vector<string>& categories) {
+	categories.clear();
+	if (!db) return;
+	const Table* tbl = db->getTable("category");
+	if (!tbl) return;
+	for (const auto& r : tbl->view()) {
+		string name = safeGetStr(r, "category_name");
+		if (!name.empty()) categories.push_back(name);
+	}
+}
+
+void get_all_brand_names(Database* db, Vector<string>& brands) {
+	brands.clear();
+	if (!db) return;
+	const Table* tbl = db->getTable("brand");
+	if (!tbl) return;
+	for (const auto& r : tbl->view()) {
+		string name = safeGetStr(r, "brand");
+		if (!name.empty()) brands.push_back(name);
+	}
+}
+
 } // namespace user_query

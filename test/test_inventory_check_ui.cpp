@@ -669,16 +669,17 @@ int main(int argc, char* argv[]) {
 
         QWidget* step2Page = stepStack->widget(1);
         assert(step2Page);
-        auto* step2ProdCombo = step2Page->findChild<QComboBox*>();
+        auto* pickerSearch = step2Page->findChild<QLineEdit*>("productPickerSearch");
+        auto* pickerTable = step2Page->findChild<QTableWidget*>("productPickerTable");
         auto* step2QtySpin = step2Page->findChild<QSpinBox*>();
-        auto* step2Table = step2Page->findChild<QTableWidget*>();
-        assert(step2ProdCombo && step2QtySpin && step2Table);
-        std::cout << "  [INFO] Step 2 productCombo count=" << step2ProdCombo->count()
-                  << ", curIdx=" << step2ProdCombo->currentIndex() << "\n";
-        assert(step2ProdCombo->count() > 0);
+        auto* step2Table = step2Page->findChild<QTableWidget*>("orderItemsTable");
+        assert(pickerSearch && pickerTable && step2QtySpin && step2Table);
+        std::cout << "  [INFO] Step 2 catalog count=" << pickerTable->rowCount()
+                  << ", curRow=" << pickerTable->currentRow() << "\n";
+        assert(pickerTable->rowCount() > 0);
+        assert(pickerTable->currentRow() == 0);
         assert(step2Table->rowCount() == 0);
 
-        step2ProdCombo->setCurrentIndex(0);
         step2QtySpin->setValue(2);
         QKeyEvent enterOnSpin(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
         QApplication::sendEvent(step2QtySpin, &enterOnSpin);
@@ -688,12 +689,17 @@ int main(int argc, char* argv[]) {
         assert(stepStack->currentIndex() == 1);
         assert(step2Table->rowCount() == 1);
 
-        if (step2ProdCombo->lineEdit()) {
-            QKeyEvent enterOnCombo(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-            QApplication::sendEvent(step2ProdCombo->lineEdit(), &enterOnCombo);
-            QApplication::processEvents();
-            assert(stepStack->currentIndex() == 1);
-        }
+        // Exact O(1) Hash lookup via product_code + Enter adds item & clears search
+        pickerSearch->setText("ASUS-COOL-0008-0005");
+        QApplication::processEvents();
+        assert(pickerTable->rowCount() == 1);
+        QKeyEvent enterOnSearch(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QApplication::sendEvent(pickerSearch, &enterOnSearch);
+        QApplication::processEvents();
+        assert(stepStack->currentIndex() == 1);
+        assert(step2Table->rowCount() == 2);
+        assert(step2Table->item(1, 0)->text() == "ASUS-COOL-0008-0005");
+        assert(pickerSearch->text().isEmpty());
         ordDlg.close();
     }
     std::cout << "  [OK] 12f. OrderDialog Step 2 Enter key verified.\n";

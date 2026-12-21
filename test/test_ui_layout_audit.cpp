@@ -938,43 +938,20 @@ int main(int argc, char* argv[]) {
         auditScreen(&dlg, "16_order_in_step2", ctx);
         if (auto* stack = dlg.findChild<QStackedWidget*>()) {
             if (QWidget* step2 = stack->widget(1)) {
-                if (auto* prodCombo = step2->findChild<QComboBox*>()) {
-                    // 16b: Dropdown click popup
-                    prodCombo->showPopup();
+                auto* pickerSearch = step2->findChild<QLineEdit*>("productPickerSearch");
+                auto* pickerTable = step2->findChild<QTableWidget*>("productPickerTable");
+                if (pickerSearch && pickerTable) {
+                    pickerSearch->setText("ASUS-COOL");
                     QApplication::processEvents();
-                    if (!ctx.outDir.isEmpty() && prodCombo->view()) {
-                        prodCombo->view()->grab().save(ctx.outDir + "/16b_order_product_dropdown_popup.png", "PNG");
+                    int filteredRows = pickerTable->rowCount();
+                    if (filteredRows <= 0) {
+                        ctx.addFinding("ISSUE", "PICKER_FILTER_EMPTY", "16_order_in_step2",
+                                       "ProductPickerWidget", "Typing 'ASUS-COOL' returned 0 rows");
+                    } else {
+                        ctx.log(QString("  [OK] ProductPicker live search 'ASUS-COOL' -> %1 row(s)").arg(filteredRows));
                     }
-                    prodCombo->hidePopup();
+                    pickerSearch->clear();
                     QApplication::processEvents();
-
-                    // 16c: Completer typing search popup + proxy index mapping verification
-                    if (prodCombo->lineEdit() && prodCombo->completer()) {
-                        prodCombo->lineEdit()->setText("ASUS-COOL");
-                        prodCombo->completer()->setCompletionPrefix("ASUS-COOL");
-                        prodCombo->completer()->complete();
-                        QApplication::processEvents();
-                        if (auto* popup = prodCombo->completer()->popup()) {
-                            if (!ctx.outDir.isEmpty()) {
-                                popup->grab().save(ctx.outDir + "/16c_order_product_search_popup.png", "PNG");
-                            }
-                            if (auto* pModel = prodCombo->completer()->completionModel(); pModel && pModel->rowCount() > 0) {
-                                QModelIndex firstIdx = pModel->index(0, 0);
-                                QMetaObject::invokeMethod(prodCombo->completer(), "activated",
-                                                          Q_ARG(QModelIndex, firstIdx));
-                                QApplication::processEvents();
-                                if (!prodCombo->currentText().contains("ASUS-COOL", Qt::CaseInsensitive)) {
-                                    ctx.addFinding("ISSUE", "COMPLETER_INDEX_BUG", "16c_order_product_search_popup",
-                                                   widgetLabelDesc(prodCombo),
-                                                   QString("Expected ASUS-COOL selected, got: %1").arg(prodCombo->currentText().left(40)));
-                                } else {
-                                    ctx.log("  [OK] QCompleter proxy activation selected: " + prodCombo->currentText().left(48));
-                                }
-                            }
-                            popup->hide();
-                        }
-                        QApplication::processEvents();
-                    }
                 }
             }
         }

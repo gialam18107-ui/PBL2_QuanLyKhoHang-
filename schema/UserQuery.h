@@ -346,6 +346,35 @@ namespace user_query {
 		int& outProductId,
 		string& outStatus
 	);
+
+	// 18.22 Cấu trúc & truy vấn chọn sản phẩm theo phễu Hash (O(1)) -> HashTree (is_sold/category/brand) -> Multi-token Name Search
+	struct PickerProductInfo {
+		int productId = 0;
+		string productCode;
+		string productName;
+		string sku;
+		string barcode;
+		string brand;
+		string category;
+		int availQty = 0;
+		int warrantyQty = 0;
+		int scrappedQty = 0;
+		bool isSold = true;
+	};
+
+	bool search_products_for_picker(
+		Database* db,
+		const string& keyword,
+		const string& categoryFilter,
+		const string& brandFilter,
+		bool onlySold,
+		const Vector<int>& allowedProductIds,
+		Vector<PickerProductInfo>& results,
+		bool& outExactHashMatch
+	);
+
+	void get_all_category_names(Database* db, Vector<string>& categories);
+	void get_all_brand_names(Database* db, Vector<string>& brands);
 }
 
 #endif // USERQUERY_H

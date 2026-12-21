@@ -227,6 +227,8 @@ namespace Schema
         table->addConstraint(new ForeignKeyConstraint("fk_product_brand", "brand", "brand", "brand"));
         table->addConstraint(new ForeignKeyConstraint("fk_product_category", "category", "category", "category_name"));
         table->createIndex("is_sold", IndexType::HASH_TREE);
+        table->createIndex("category", IndexType::HASH_TREE);
+        table->createIndex("brand", IndexType::HASH_TREE);
         return table;
     }
 

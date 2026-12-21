@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QHeaderView>
+#include <QSplitter>
 #include <QDate>
 #include <QMessageBox>
 #include <QScrollBar>
@@ -131,13 +132,8 @@ void AdjustmentMovementCreateDialog::setupUI()
             return;
         }
         InventoryCheckInspectDialog::openInspector(db, srcCode, this, [this](int pid, int diffAvail, int diffWarr, int diffScrap) {
-            if (productCombo) {
-                for (int i = 0; i < productCombo->count(); ++i) {
-                    if (productCombo->itemData(i).toInt() == pid) {
-                        productCombo->setCurrentIndex(i);
-                        break;
-                    }
-                }
+            if (productPicker) {
+                productPicker->selectProductById(pid);
             }
             if (diffAvail < 0 && diffWarr > 0) {
                 fromStatusCombo->setCurrentIndex(fromStatusCombo->findData("AVAILABLE"));
@@ -175,74 +171,139 @@ void AdjustmentMovementCreateDialog::setupUI()
 
     mainLayout->addWidget(headerGroup);
 
-    // Detail scope section (single crisp border on itemsTable)
-    auto* itemHeaderLbl = new QLabel("<b>2. Khai báo chi tiết các sản phẩm cần điều chỉnh</b>", this);
+    // Detail scope section: Top (catalog picker + action bar) / Bottom (staged items table)
+    auto* itemHeaderLbl = new QLabel("<b>2. Khai báo chi tiết các sản phẩm cần điều chỉnh</b> <span style='color:#64748b; font-weight:normal;'>(Nhấn Enter hoặc nhấp đúp để thêm nhanh)</span>", this);
     itemHeaderLbl->setStyleSheet("color: #2563eb; font-size: 13px;");
     mainLayout->addWidget(itemHeaderLbl);
+
+    auto* adjSplitter = new QSplitter(Qt::Vertical, this);
+    adjSplitter->setChildrenCollapsible(false);
+
+    auto* topContainer = new QWidget(adjSplitter);
+    auto* topLayout = new QVBoxLayout(topContainer);
+    topLayout->setContentsMargins(0, 0, 0, 4);
+    topLayout->setSpacing(6);
+
+    productPicker = new ProductPickerWidget(db, false, topContainer);
+    topLayout->addWidget(productPicker, 1);
+
+    auto* actionBar = new QFrame(topContainer);
+    actionBar->setObjectName("adjActionBar");
+    actionBar->setStyleSheet(
+        "QFrame#adjActionBar {"
+        "  background-color: #f8fafc;"
+        "  border: 1px solid #cbd5e1;"
+        "  border-radius: 6px;"
+        "}"
+        "QFrame#adjActionBar QLabel { border: none; background: transparent; }"
+    );
+    auto* actionOuter = new QVBoxLayout(actionBar);
+    actionOuter->setContentsMargins(12, 8, 12, 8);
+    actionOuter->setSpacing(6);
+
+    stockHintLabel = new QLabel("Chọn một sản phẩm ở danh sách trên để xem tồn kho hiện tại.", actionBar);
+    stockHintLabel->setStyleSheet("font-size: 12.5px; color: #475569;");
+    stockHintLabel->setWordWrap(true);
+    actionOuter->addWidget(stockHintLabel);
 
     auto* addRow = new QHBoxLayout();
     addRow->setSpacing(8);
 
-    productCombo = new QComboBox(this);
-    productCombo->setEditable(true);
-    productCombo->setInsertPolicy(QComboBox::NoInsert);
-    if (auto* comp = productCombo->completer()) {
-        comp->setFilterMode(Qt::MatchContains);
-        comp->setCaseSensitivity(Qt::CaseInsensitive);
-        comp->setCompletionMode(QCompleter::PopupCompletion);
-    }
-    if (productCombo->lineEdit()) {
-        productCombo->lineEdit()->setPlaceholderText("Gõ mã SP hoặc tên sản phẩm để tìm...");
-        productCombo->lineEdit()->setClearButtonEnabled(true);
-    }
-    productCombo->view()->setTextElideMode(Qt::ElideNone);
-
-    fromStatusCombo = new QComboBox(this);
+    fromStatusCombo = new QComboBox(actionBar);
     fromStatusCombo->addItem("Khả dụng", "AVAILABLE");
     fromStatusCombo->addItem("Bảo hành", "WARRANTY");
     fromStatusCombo->addItem("Lỗi/hỏng", "SCRAPPED");
+    fromStatusCombo->setMinimumWidth(120);
 
-    toStatusCombo = new QComboBox(this);
+    toStatusCombo = new QComboBox(actionBar);
     toStatusCombo->addItem("Bảo hành", "WARRANTY");
     toStatusCombo->addItem("Lỗi/hỏng", "SCRAPPED");
     toStatusCombo->addItem("Khả dụng", "AVAILABLE");
+    toStatusCombo->setMinimumWidth(120);
 
-    quantitySpin = new QSpinBox(this);
+    quantitySpin = new QSpinBox(actionBar);
     quantitySpin->setRange(1, 100000);
     quantitySpin->setValue(1);
+    quantitySpin->setMinimumWidth(95);
+    quantitySpin->setMaximumWidth(120);
+    quantitySpin->setAlignment(Qt::AlignCenter);
 
-    addItemBtn = new QPushButton("➕ Thêm dòng", this);
-    addItemBtn->setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 600; padding: 6px 14px; border-radius: 4px;");
+    addItemBtn = new QPushButton("➕ Thêm dòng", actionBar);
+    addItemBtn->setCursor(Qt::PointingHandCursor);
+    addItemBtn->setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: 600; padding: 6px 16px; border-radius: 5px; border: none;");
 
-    addRow->addWidget(new QLabel("Sản phẩm:", this));
-    addRow->addWidget(productCombo, 2);
-    addRow->addWidget(new QLabel("Từ:", this));
-    addRow->addWidget(fromStatusCombo, 1);
-    addRow->addWidget(new QLabel("Sang:", this));
-    addRow->addWidget(toStatusCombo, 1);
-    addRow->addWidget(new QLabel("SL:", this));
+    auto* lblFrom = new QLabel("Từ:", actionBar);
+    lblFrom->setStyleSheet("font-weight: 600; color: #334155;");
+    auto* lblTo = new QLabel("➔ Sang:", actionBar);
+    lblTo->setStyleSheet("font-weight: 600; color: #334155;");
+    auto* lblQty = new QLabel("SL:", actionBar);
+    lblQty->setStyleSheet("font-weight: 600; color: #334155;");
+
+    addRow->addWidget(lblFrom);
+    addRow->addWidget(fromStatusCombo);
+    addRow->addWidget(lblTo);
+    addRow->addWidget(toStatusCombo);
+    addRow->addWidget(lblQty);
     addRow->addWidget(quantitySpin);
+    addRow->addStretch(1);
     addRow->addWidget(addItemBtn);
+    actionOuter->addLayout(addRow);
+    topLayout->addWidget(actionBar, 0);
 
-    mainLayout->addLayout(addRow);
+    connect(fromStatusCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+        updateSelectedStockHint();
+    });
+    connect(quantitySpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) {
+        updateSelectedStockHint();
+    });
+    productPicker->onSelectionChanged = [this](const user_query::PickerProductInfo&) {
+        updateSelectedStockHint();
+    };
+    productPicker->onQuickAddRequested = [this](const user_query::PickerProductInfo&, bool) {
+        onAddItem();
+    };
 
-    itemsTable = new QTableWidget(this);
-    itemsTable->setColumnCount(6);
-    itemsTable->setHorizontalHeaderLabels({"Mã SP", "Tên sản phẩm", "Trạng thái nguồn", "Trạng thái đích", "Số lượng", "Thao tác"});
+    auto* bottomContainer = new QWidget(adjSplitter);
+    auto* bottomLayout = new QVBoxLayout(bottomContainer);
+    bottomLayout->setContentsMargins(0, 4, 0, 0);
+    bottomLayout->setSpacing(6);
+
+    auto* stagedHdr = new QLabel("📋 <b>Danh sách dòng điều chuyển đã khai báo</b>", bottomContainer);
+    stagedHdr->setStyleSheet("font-size: 13px; color: #1e293b;");
+    bottomLayout->addWidget(stagedHdr);
+
+    itemsTable = new QTableWidget(bottomContainer);
+    itemsTable->setObjectName("adjItemsTable");
+    itemsTable->setColumnCount(7);
+    itemsTable->setHorizontalHeaderLabels({"Mã SP", "Tên sản phẩm", "Tồn hiện tại", "Trạng thái nguồn", "Trạng thái đích", "Số lượng", "Thao tác"});
+    itemsTable->horizontalHeader()->setStretchLastSection(false);
     itemsTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
     itemsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    itemsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Interactive);
+    itemsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Interactive);
+    itemsTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Interactive);
+    itemsTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Interactive);
+    itemsTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Interactive);
     itemsTable->setColumnWidth(0, 185);
-    itemsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    itemsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-    itemsTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
-    itemsTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::ResizeToContents);
+    itemsTable->setColumnWidth(2, 205);
+    itemsTable->setColumnWidth(3, 125);
+    itemsTable->setColumnWidth(4, 125);
+    itemsTable->setColumnWidth(5, 100);
+    itemsTable->setColumnWidth(6, 85);
     itemsTable->setAlternatingRowColors(true);
     itemsTable->verticalHeader()->setVisible(false);
+    itemsTable->verticalHeader()->setDefaultSectionSize(32);
     itemsTable->setStyleSheet(
         "QTableWidget { background-color: #ffffff; alternate-background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12px; }"
         "QHeaderView::section { background-color: #f1f5f9; color: #334155; font-weight: 600; padding: 6px 8px; border: none; border-bottom: 1px solid #cbd5e1; }"
     );
-    mainLayout->addWidget(itemsTable, 1);
+    bottomLayout->addWidget(itemsTable, 1);
+
+    adjSplitter->addWidget(topContainer);
+    adjSplitter->addWidget(bottomContainer);
+    adjSplitter->setStretchFactor(0, 5);
+    adjSplitter->setStretchFactor(1, 4);
+    mainLayout->addWidget(adjSplitter, 1);
 
     // Bottom action bar
     auto* bottomBar = new QHBoxLayout();
@@ -315,43 +376,46 @@ void AdjustmentMovementCreateDialog::onCheckChanged()
 
 void AdjustmentMovementCreateDialog::populateProducts(const QString& filterCheckCode)
 {
-    if (!db || !productCombo) return;
-    productCombo->clear();
+    if (!db || !productPicker) return;
 
-    const Table* pTable = db->getTable("product");
-    if (!pTable) return;
+    Vector<int> allowedPids;
+    if (!filterCheckCode.isEmpty()) {
+        user_query::get_check_product_ids(db, filterCheckCode.toStdString(), allowedPids);
+    }
+    productPicker->setAllowedProductIds(allowedPids);
+    updateSelectedStockHint();
+}
 
-    std::unordered_set<int> allowedPids;
-    bool filterActive = false;
-
-    if (!filterCheckCode.isEmpty() && db) {
-        Vector<int> pids;
-        user_query::get_check_product_ids(db, filterCheckCode.toStdString(), pids);
-        if (!pids.empty()) {
-            filterActive = true;
-            for (size_t i = 0; i < pids.size(); ++i) allowedPids.insert(pids[i]);
-        }
+void AdjustmentMovementCreateDialog::updateSelectedStockHint()
+{
+    if (!stockHintLabel || !productPicker) return;
+    if (!productPicker->hasSelection()) {
+        stockHintLabel->setText("Chọn một sản phẩm ở danh sách trên để xem tồn kho hiện tại.");
+        stockHintLabel->setStyleSheet("font-size: 12.5px; color: #64748b;");
+        return;
     }
 
-    for (const auto& r : pTable->view()) {
-        int pid = r.has("product_id") && std::holds_alternative<int>(r.get("product_id")) ? std::get<int>(r.get("product_id")) : 0;
-        if (pid <= 0) continue;
-        if (filterActive && allowedPids.find(pid) == allowedPids.end()) continue;
+    const auto info = productPicker->getSelectedProduct();
+    QString fromSt = fromStatusCombo ? fromStatusCombo->currentData().toString() : "AVAILABLE";
+    int srcStock = info.availQty;
+    if (fromSt == "WARRANTY") srcStock = info.warrantyQty;
+    else if (fromSt == "SCRAPPED") srcStock = info.scrappedQty;
 
-        std::string code = r.has("product_code") && std::holds_alternative<std::string>(r.get("product_code")) ? std::get<std::string>(r.get("product_code")) : "";
-        std::string name = r.has("product_name") && std::holds_alternative<std::string>(r.get("product_name")) ? std::get<std::string>(r.get("product_name")) : "";
+    int reqQty = quantitySpin ? quantitySpin->value() : 1;
+    QString baseText = QString("<b>%1</b>  —  Tồn hiện tại: KD: <b>%2</b> | BH: <b>%3</b> | Lỗi: <b>%4</b>")
+        .arg(QString::fromStdString(info.productName))
+        .arg(info.availQty).arg(info.warrantyQty).arg(info.scrappedQty);
 
-        QString qCode = QString::fromStdString(code);
-        QString qName = QString::fromStdString(name);
-        QString label = QString("%1 — %2").arg(qCode, qName);
-        productCombo->addItem(label, pid);
-        int rowIdx = productCombo->count() - 1;
-        productCombo->setItemData(rowIdx, qCode, SearchableCombo::RoleCode);
-        productCombo->setItemData(rowIdx, qName, SearchableCombo::RoleName);
-        productCombo->setItemData(rowIdx, false, SearchableCombo::RoleHasStock);
+    if (reqQty > srcStock) {
+        stockHintLabel->setText(
+            baseText + QString("  —  ⚠️ Vượt tồn nguồn '%1' (%2 > %3)")
+                .arg(translateStatus(fromSt)).arg(reqQty).arg(srcStock)
+        );
+        stockHintLabel->setStyleSheet("font-size: 12.5px; color: #dc2626;");
+    } else {
+        stockHintLabel->setText(baseText);
+        stockHintLabel->setStyleSheet("font-size: 12.5px; color: #1e40af;");
     }
-
-    SearchableCombo::configureSearchableCombo(productCombo, 10, 520);
 }
 
 void AdjustmentMovementCreateDialog::populateReasons()
@@ -397,7 +461,13 @@ void AdjustmentMovementCreateDialog::populateChecks()
 
 void AdjustmentMovementCreateDialog::onAddItem()
 {
-    int pid = productCombo->currentData().toInt();
+    if (!productPicker || !productPicker->hasSelection()) {
+        QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm cần điều chuyển.");
+        return;
+    }
+
+    const auto info = productPicker->getSelectedProduct();
+    int pid = info.productId;
     if (pid <= 0) {
         QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm cần điều chuyển.");
         return;
@@ -423,10 +493,8 @@ void AdjustmentMovementCreateDialog::onAddItem()
         return;
     }
 
-    QString fullText = productCombo->currentText();
-    int sep = fullText.indexOf(" — ");
-    QString pCode = (sep > 0) ? fullText.left(sep).trimmed() : fullText;
-    QString pName = (sep > 0) ? fullText.mid(sep + 3).trimmed() : "";
+    QString pCode = QString::fromStdString(info.productCode);
+    QString pName = QString::fromStdString(info.productName);
 
     // Nếu đã tồn tại bản ghi cùng sản phẩm và cặp trạng thái (từ -> sang), cộng dồn số lượng
     for (size_t i = 0; i < stagedItems.size(); ++i) {
@@ -435,6 +503,9 @@ void AdjustmentMovementCreateDialog::onAddItem()
             stagedItems[i].toStatus == toSt) {
             stagedItems[i].quantity += qty;
             renderItemsTable();
+            if (productPicker->getSearchInput() && !productPicker->getSearchInput()->text().isEmpty()) {
+                productPicker->clearSearch(true);
+            }
             return;
         }
     }
@@ -443,12 +514,18 @@ void AdjustmentMovementCreateDialog::onAddItem()
     item.productId = pid;
     item.productCode = pCode;
     item.productName = pName;
+    item.availQty = info.availQty;
+    item.warrantyQty = info.warrantyQty;
+    item.scrappedQty = info.scrappedQty;
     item.fromStatus = fromSt;
     item.toStatus = toSt;
     item.quantity = qty;
 
     stagedItems.push_back(item);
     renderItemsTable();
+    if (productPicker->getSearchInput() && !productPicker->getSearchInput()->text().isEmpty()) {
+        productPicker->clearSearch(true);
+    }
 }
 
 void AdjustmentMovementCreateDialog::onRemoveItem(int row)
@@ -468,19 +545,40 @@ void AdjustmentMovementCreateDialog::renderItemsTable()
 
         itemsTable->setItem(r, 0, new QTableWidgetItem(item.productCode));
         itemsTable->setItem(r, 1, new QTableWidgetItem(item.productName));
-        itemsTable->setItem(r, 2, new QTableWidgetItem(translateStatus(item.fromStatus)));
-        itemsTable->setItem(r, 3, new QTableWidgetItem(translateStatus(item.toStatus)));
+
+        auto* itStock = new QTableWidgetItem(
+            QString("KD: %1 | BH: %2 | Lỗi: %3").arg(item.availQty).arg(item.warrantyQty).arg(item.scrappedQty)
+        );
+        itStock->setTextAlignment(Qt::AlignCenter);
+        itStock->setForeground(QColor("#334155"));
+        itemsTable->setItem(r, 2, itStock);
+
+        itemsTable->setItem(r, 3, new QTableWidgetItem(translateStatus(item.fromStatus)));
+        itemsTable->setItem(r, 4, new QTableWidgetItem(translateStatus(item.toStatus)));
+
+        int srcStock = item.availQty;
+        if (item.fromStatus == "WARRANTY") srcStock = item.warrantyQty;
+        else if (item.fromStatus == "SCRAPPED") srcStock = item.scrappedQty;
+        bool isOver = (item.quantity > srcStock);
 
         auto* qItem = new QTableWidgetItem(QString::number(item.quantity));
         qItem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        itemsTable->setItem(r, 4, qItem);
+        if (isOver) {
+            qItem->setForeground(QColor("#dc2626"));
+            QFont bf = qItem->font();
+            bf.setBold(true);
+            qItem->setFont(bf);
+            qItem->setToolTip(QString("Cảnh báo: Số lượng điều chuyển (%1) vượt tồn '%2' (%3).")
+                .arg(item.quantity).arg(translateStatus(item.fromStatus)).arg(srcStock));
+        }
+        itemsTable->setItem(r, 5, qItem);
 
         auto* delBtn = new QPushButton("🗑️ Xóa");
         delBtn->setStyleSheet("color: #dc2626; border: none; font-weight: bold;");
         connect(delBtn, &QPushButton::clicked, [this, r]() {
             onRemoveItem(r);
         });
-        itemsTable->setCellWidget(r, 5, delBtn);
+        itemsTable->setCellWidget(r, 6, delBtn);
     }
     itemsTable->viewport()->update();
 }

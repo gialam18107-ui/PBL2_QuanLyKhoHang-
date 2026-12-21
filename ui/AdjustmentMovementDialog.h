@@ -26,6 +26,7 @@
 #include "schema/UserCreate.h"
 #include "schema/UserUpdate.h"
 #include "schema/UserQuery.h"
+#include "ui/ProductPickerWidget.h"
 
 /**
  * @brief Modal dialog to create an Adjustment Movement with upfront detail declaration.
@@ -49,6 +50,7 @@ private:
     void onAddItem();
     void onRemoveItem(int row);
     void renderItemsTable();
+    void updateSelectedStockHint();
     void onSaveMovement();
 
     Database* db = nullptr;
@@ -59,7 +61,8 @@ private:
     QLineEdit* noteEdit = nullptr;
 
     // Item line inputs
-    QComboBox* productCombo = nullptr;
+    ProductPickerWidget* productPicker = nullptr;
+    QLabel* stockHintLabel = nullptr;
     QComboBox* fromStatusCombo = nullptr;
     QComboBox* toStatusCombo = nullptr;
     QSpinBox* quantitySpin = nullptr;
@@ -73,6 +76,9 @@ private:
         int productId;
         QString productCode;
         QString productName;
+        int availQty = 0;
+        int warrantyQty = 0;
+        int scrappedQty = 0;
         QString fromStatus;
         QString toStatus;
         int quantity;
