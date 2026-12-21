@@ -228,8 +228,9 @@ void AdjustmentMovementCreateDialog::setupUI()
     itemsTable = new QTableWidget(this);
     itemsTable->setColumnCount(6);
     itemsTable->setHorizontalHeaderLabels({"Mã SP", "Tên sản phẩm", "Trạng thái nguồn", "Trạng thái đích", "Số lượng", "Thao tác"});
-    itemsTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    itemsTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
     itemsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    itemsTable->setColumnWidth(0, 185);
     itemsTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     itemsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     itemsTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::ResizeToContents);
@@ -1355,7 +1356,7 @@ void AdjustmentMovementDetailDialog::setupUI()
     detailTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Interactive);
     detailTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Interactive);
 
-    detailTable->setColumnWidth(0, 155);
+    detailTable->setColumnWidth(0, 185);
     detailTable->setColumnWidth(2, 130);
     detailTable->setColumnWidth(3, 130);
     detailTable->setColumnWidth(4, 95);
@@ -1398,12 +1399,18 @@ void AdjustmentMovementDetailDialog::setupUI()
     addSerialBtn->setEnabled(!isCompleted);
     addSerialBtn->setStyleSheet("background-color: #2563eb; color: #ffffff; font-weight: bold; padding: 6px 16px; border-radius: 4px;");
 
-    openSimulationBtn = new QPushButton("🧪 Bộ Công Cụ Giả Lập && Kiểm Thử ↗", scanBox);
+    openSimulationBtn = new QPushButton("🧪", scanBox);
+    openSimulationBtn->setObjectName("simHelperBtn");
+    openSimulationBtn->setFixedSize(28, 28);
     openSimulationBtn->setCursor(Qt::PointingHandCursor);
+    openSimulationBtn->setFocusPolicy(Qt::NoFocus);
+    openSimulationBtn->setToolTip("Công cụ giả lập máy quét barcode");
     openSimulationBtn->setEnabled(!isCompleted);
     openSimulationBtn->setStyleSheet(
-        "QPushButton { background-color: #ffffff; border: 1.5px solid #6366f1; border-radius: 4px; padding: 6px 14px; font-size: 12px; font-weight: bold; color: #4f46e5; }"
-        "QPushButton:hover { background-color: #eef2ff; border-color: #4f46e5; }"
+        "QPushButton { background-color: transparent; border: 1px solid transparent; border-radius: 5px; color: #94a3b8; font-size: 13px; padding: 0px; }"
+        "QPushButton:hover { background-color: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; }"
+        "QPushButton:pressed { background-color: #e2e8f0; }"
+        "QPushButton:disabled { color: #cbd5e1; }"
     );
 
     auto* scanLbl = new QLabel("Mã Serial:", scanBox);
@@ -1448,7 +1455,7 @@ void AdjustmentMovementDetailDialog::setupUI()
     unitsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
     unitsTable->setColumnWidth(0, 45);
     unitsTable->setColumnWidth(1, 150);
-    unitsTable->setColumnWidth(2, 155);
+    unitsTable->setColumnWidth(2, 185);
     unitsTable->setColumnWidth(4, 130);
     unitsTable->setColumnWidth(5, 145);
     unitsTable->setColumnWidth(6, 125);

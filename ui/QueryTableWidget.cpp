@@ -709,7 +709,7 @@ void QueryTableWidget::renderRows()
     } else {
         for (int c = 0; c < tableWidget->columnCount(); ++c) {
             int maxLen = static_cast<int>(headers.value(c).length());
-            int sampleLimit = std::min(rowCount, 50);
+            int sampleLimit = std::min(rowCount, 200);
             for (int r = 0; r < sampleLimit; ++r) {
                 QTableWidgetItem* item = tableWidget->item(r, c);
                 if (item) maxLen = std::max(maxLen, static_cast<int>(item->text().length()));
@@ -721,8 +721,12 @@ void QueryTableWidget::renderRows()
 
     for (int c = 0; c < tableWidget->columnCount(); ++c) {
         QString colKey = (c < static_cast<int>(keys.size())) ? UiLocalization::stripTablePrefix(keys[c]) : QString();
-        int minColW = (UiLocalization::isStatusColumnKey(colKey.toStdString()) || colKey == "type" || colKey == "reason" || colKey == "check_type")
-                        ? 160 : 120;
+        int minColW = 120;
+        if (colKey == "product_code") {
+            minColW = 185;
+        } else if (UiLocalization::isStatusColumnKey(colKey.toStdString()) || colKey == "type" || colKey == "reason" || colKey == "check_type") {
+            minColW = 160;
+        }
         if (tableWidget->columnWidth(c) < minColW) {
             tableWidget->setColumnWidth(c, minColW);
         }

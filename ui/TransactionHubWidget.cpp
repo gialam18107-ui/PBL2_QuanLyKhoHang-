@@ -1408,7 +1408,7 @@ void TransactionHubWidget::renderOrderDetails()
         orderDetailTable->setItem(i, 4, it4);
     }
 
-    orderDetailTable->setColumnWidth(0, 160);
+    orderDetailTable->setColumnWidth(0, 185);
     orderDetailTable->setColumnWidth(1, 240);
     orderDetailTable->setColumnWidth(2, 70);
     orderDetailTable->setColumnWidth(3, 80);
@@ -1622,7 +1622,7 @@ void TransactionHubWidget::renderLogisticsDetails()
         logisticsDetailTable->setItem(i, 3, it3);
     }
 
-    logisticsDetailTable->setColumnWidth(0, 160);
+    logisticsDetailTable->setColumnWidth(0, 185);
     logisticsDetailTable->setColumnWidth(1, 300);
     logisticsDetailTable->setColumnWidth(2, 90);
     logisticsDetailTable->setColumnWidth(3, 90);

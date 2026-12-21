@@ -1116,7 +1116,8 @@ void MainWindow::setupPages()
                     table->setItem(static_cast<int>(r), static_cast<int>(c), it);
                 }
             }
-            if (qRecs.size() <= 50) table->resizeColumnsToContents();
+            table->resizeColumnsToContents();
+            if (table->columnWidth(0) < 185) table->setColumnWidth(0, 185);
         }
     );
     stackedWidget->addWidget(inventoryCheckWidget);
@@ -1326,7 +1327,7 @@ void MainWindow::setupPages()
             table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
             table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
             table->setColumnWidth(0, 140);
-            table->setColumnWidth(1, 155);
+            table->setColumnWidth(1, 185);
             table->setColumnWidth(3, 115);
             table->setColumnWidth(4, 115);
             table->setColumnWidth(5, 100);

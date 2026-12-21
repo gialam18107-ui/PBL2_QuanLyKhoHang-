@@ -589,7 +589,7 @@ QWidget* OrderDialog::createStep2Widget()
     itemsTable->verticalHeader()->setDefaultSectionSize(36);
     itemsTable->horizontalHeader()->setStretchLastSection(false);
     itemsTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    itemsTable->setColumnWidth(0, 150);
+    itemsTable->setColumnWidth(0, 185);
     itemsTable->setColumnWidth(2, 220);
     itemsTable->setColumnWidth(3, 120);
     itemsTable->setColumnWidth(4, 90);
@@ -2326,8 +2326,8 @@ LogisticsProductStatusSummaryDialog::LogisticsProductStatusSummaryDialog(
       summaryTable(nullptr), totalCountLabel(nullptr)
 {
     setWindowTitle(QString("Chi Tiết Số Lượng Từng Đợt - %1").arg(batchCodeStr));
-    resize(980, 500);
-    setMinimumSize(860, 380);
+    resize(1020, 500);
+    setMinimumSize(900, 380);
     setStyleSheet(commonDialogStyleSheet());
 
     setupUI();
@@ -2458,7 +2458,7 @@ void LogisticsProductStatusSummaryDialog::loadData()
         summaryTable->setItem(i, 7, itTot);
     }
 
-    summaryTable->setColumnWidth(0, 150);
+    summaryTable->setColumnWidth(0, 185);
     summaryTable->setColumnWidth(2, 88);
     summaryTable->setColumnWidth(3, 88);
     summaryTable->setColumnWidth(4, 85);
@@ -2488,7 +2488,7 @@ DetailInspectionDialog::DetailInspectionDialog(
     : QDialog(parent)
 {
     setStyleSheet(commonDialogStyleSheet());
-    resize(780, 480);
+    resize(840, 480);
     setMinimumSize(640, 380);
 
     QString winTitle;
@@ -2599,7 +2599,7 @@ DetailInspectionDialog::DetailInspectionDialog(
     table->horizontalHeader()->setSectionResizeMode(QHeaderView::Interactive);
     table->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     table->setColumnWidth(0, 145);
-    table->setColumnWidth(1, 155);
+    table->setColumnWidth(1, 185);
     table->setColumnWidth(3, 105);
     table->setColumnWidth(4, 105);
 
@@ -3359,7 +3359,7 @@ void SimulationToolDialog::setupUI()
     unitsTable->horizontalHeader()->setStretchLastSection(true);
     unitsTable->setColumnWidth(0, 140);
     unitsTable->setColumnWidth(1, 220);
-    unitsTable->setColumnWidth(2, 120);
+    unitsTable->setColumnWidth(2, 185);
     unitsTable->setColumnWidth(3, 110);
     unitsTable->setStyleSheet(
         "QTableWidget { background-color: #ffffff; alternate-background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }"
@@ -4083,13 +4083,17 @@ void UnitEntryDialog::setupUI()
     );
     connect(recordDirectSerialBtn, &QPushButton::clicked, this, &UnitEntryDialog::onDirectSerialEntered);
 
-    openSimulationToolsBtn = new QPushButton("🧪 Bộ Công Cụ Giả Lập && Kiểm Thử ↗", scanBox);
+    openSimulationToolsBtn = new QPushButton("🧪", scanBox);
+    openSimulationToolsBtn->setObjectName("simHelperBtn");
+    openSimulationToolsBtn->setFixedSize(28, 28);
     openSimulationToolsBtn->setCursor(Qt::PointingHandCursor);
-    openSimulationToolsBtn->setToolTip("Mở cửa sổ công cụ kiểm thử song song: Chọn từ kho, tạo mã ngẫu nhiên, tạo hàng loạt linh kiện");
+    openSimulationToolsBtn->setFocusPolicy(Qt::NoFocus);
+    openSimulationToolsBtn->setToolTip("Công cụ giả lập máy quét barcode");
     openSimulationToolsBtn->setStyleSheet(
-        "QPushButton { background-color: #f8fafc; border: 1.5px solid #6366f1; border-radius: 5px; padding: 6px 14px; font-size: 12px; font-weight: bold; color: #4f46e5; }"
-        "QPushButton:hover { background-color: #eef2ff; border-color: #4f46e5; }"
-        "QPushButton:pressed { background-color: #e0e7ff; }"
+        "QPushButton { background-color: transparent; border: 1px solid transparent; border-radius: 5px; color: #94a3b8; font-size: 13px; padding: 0px; }"
+        "QPushButton:hover { background-color: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; }"
+        "QPushButton:pressed { background-color: #e2e8f0; }"
+        "QPushButton:disabled { color: #cbd5e1; }"
     );
     connect(openSimulationToolsBtn, &QPushButton::clicked, this, &UnitEntryDialog::onOpenSimulationToolsDialog);
 
@@ -4172,7 +4176,7 @@ void UnitEntryDialog::setupUI()
     batchOverviewTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Interactive);
     batchOverviewTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Interactive);
 
-    batchOverviewTable->setColumnWidth(0, 155); // Mã SP
+    batchOverviewTable->setColumnWidth(0, 185); // Mã SP
     batchOverviewTable->setColumnWidth(2, 95);  // SL Đợt này
     batchOverviewTable->setColumnWidth(3, 105); // Thực nhận / Thực xuất
     batchOverviewTable->setColumnWidth(4, 90);  // Còn thiếu
@@ -4236,7 +4240,7 @@ void UnitEntryDialog::setupUI()
     batchUnitsTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
     batchUnitsTable->setColumnWidth(0, 45);
     batchUnitsTable->setColumnWidth(1, 150);
-    batchUnitsTable->setColumnWidth(2, 95);
+    batchUnitsTable->setColumnWidth(2, 185);
     batchUnitsTable->setColumnWidth(4, 130);
     batchUnitsTable->setColumnWidth(5, 145);
     batchUnitsTable->setColumnWidth(6, 125);
@@ -5131,12 +5135,17 @@ void UnitEntryDialog::setupProductEntryTab()
     scanHeaderRow->addWidget(scanDescLbl);
     scanHeaderRow->addStretch();
 
-    openSimFromTab1Btn = new QPushButton("🧪 Giả lập quét mã...", scanGroup);
+    openSimFromTab1Btn = new QPushButton("🧪", scanGroup);
+    openSimFromTab1Btn->setObjectName("simHelperBtn");
+    openSimFromTab1Btn->setFixedSize(28, 28);
     openSimFromTab1Btn->setCursor(Qt::PointingHandCursor);
-    openSimFromTab1Btn->setToolTip("Mở bộ công cụ sinh mã ngẫu nhiên hoặc chọn linh kiện để test không cần máy quét");
+    openSimFromTab1Btn->setFocusPolicy(Qt::NoFocus);
+    openSimFromTab1Btn->setToolTip("Công cụ giả lập máy quét barcode");
     openSimFromTab1Btn->setStyleSheet(
-        "QPushButton { background: transparent; color: #4f46e5; border: 1px solid #c7d2fe; border-radius: 4px; padding: 2px 8px; font-size: 11px; font-weight: 600; }"
-        "QPushButton:hover { background-color: #eef2ff; border-color: #818cf8; }"
+        "QPushButton { background-color: transparent; border: 1px solid transparent; border-radius: 5px; color: #94a3b8; font-size: 13px; padding: 0px; }"
+        "QPushButton:hover { background-color: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; }"
+        "QPushButton:pressed { background-color: #e2e8f0; }"
+        "QPushButton:disabled { color: #cbd5e1; }"
     );
     connect(openSimFromTab1Btn, &QPushButton::clicked, this, &UnitEntryDialog::onOpenSimulationToolsDialog);
     scanHeaderRow->addWidget(openSimFromTab1Btn);

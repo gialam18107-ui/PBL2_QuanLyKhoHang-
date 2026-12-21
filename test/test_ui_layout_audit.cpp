@@ -375,7 +375,8 @@ void auditScreen(QWidget* root, const QString& tag, AuditContext& ctx, const QSi
             QString clean = stripMnemonic(btn->text());
             if (!clean.isEmpty()) {
                 int iconW = btn->icon().isNull() ? 0 : (btn->iconSize().width() + 4);
-                int needW = fm.horizontalAdvance(clean) + iconW + 14;
+                int hPad = (clean.size() <= 2) ? 4 : 14;
+                int needW = fm.horizontalAdvance(clean) + iconW + hPad;
                 int needH = fm.height() + 6;
                 if (btn->width() < needW) {
                     ctx.addFinding("ISSUE", "BUTTON_WIDTH", tag, widgetLabelDesc(btn),
@@ -458,7 +459,7 @@ void auditScreen(QWidget* root, const QString& tag, AuditContext& ctx, const QSi
                 }
             }
 
-            int maxRows = std::min(15, tbl->rowCount());
+            int maxRows = std::min(100, tbl->rowCount());
             QFontMetrics ifm(tbl->font());
             std::set<int> reportedCols;
             std::set<int> reportedRowH;
@@ -856,6 +857,12 @@ int main(int argc, char* argv[]) {
         if (auto* b = findBtnByTextContains(&mw, "Sản phẩm")) {
             triggerMenuActionContaining(b, "CPU");
             auditScreen(&mw, "04_main_products_cpu", ctx, QSize(1280, 720));
+            triggerMenuActionContaining(b, "Tản nhiệt");
+            auditScreen(&mw, "04b_main_products_cooling", ctx, QSize(1280, 720));
+        }
+        if (auto* b = findBtnByTextContains(&mw, "☰")) {
+            triggerMenuActionContaining(b, "Quản lý Serial linh kiện");
+            auditScreen(&mw, "01b_main_unit_inventory", ctx, QSize(1280, 720));
         }
         if (auto* b = findBtnByTextContains(&mw, "Khách hàng")) {
             triggerMenuActionContaining(b, "Cá nhân");

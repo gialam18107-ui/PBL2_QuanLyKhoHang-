@@ -251,7 +251,7 @@ int main(int argc, char* argv[]) {
     auto* serialSearchInput = findLineEditByPlaceholder(&detailDlg, "Serial (SN)");
     auto* unitStatusCombo = findComboWithData(&detailDlg, "AUTO_MATCH");
     auto* applyUnitStatusBtn = findButtonContaining(&detailDlg, "Ghi nhận (Enter)");
-    auto* batchTestBtn = findButtonContaining(&detailDlg, "Công cụ Giả lập");
+    auto* batchTestBtn = detailDlg.findChild<QPushButton*>("simHelperBtn");
     auto* unitStatusFilterCombo = findComboWithData(&detailDlg, "CHECKED");
     auto* saveChangesBtn = detailDlg.findChild<QPushButton*>("saveBtn");
 

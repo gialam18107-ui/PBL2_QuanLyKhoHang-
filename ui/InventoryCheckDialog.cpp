@@ -309,7 +309,7 @@ void InventoryCheckCreateDialog::setupUI()
         "Chọn", "Mã SP", "Tên sản phẩm", "Danh mục", "Khả dụng", "Bảo hành", "Lỗi/hỏng", "Tổng tồn"
     });
     productTable->setColumnWidth(0, 55);
-    productTable->setColumnWidth(1, 155);
+    productTable->setColumnWidth(1, 185);
     productTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     productTable->setColumnWidth(3, 120);
     productTable->setColumnWidth(4, 95);
@@ -751,7 +751,7 @@ void InventoryCheckReconciliationDialog::setupUI()
     matrixTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
     matrixTable->setColumnWidth(0, 48);
     matrixTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
-    matrixTable->setColumnWidth(1, 155);
+    matrixTable->setColumnWidth(1, 185);
     matrixTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     for (int c = 3; c <= 10; ++c) {
         matrixTable->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
@@ -818,7 +818,7 @@ void InventoryCheckReconciliationDialog::setupUI()
     missingUnitTable->setColumnWidth(0, 55);
     missingUnitTable->setColumnWidth(1, 45);
     missingUnitTable->setColumnWidth(2, 150);
-    missingUnitTable->setColumnWidth(3, 155);
+    missingUnitTable->setColumnWidth(3, 185);
     missingUnitTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
     missingUnitTable->setColumnWidth(5, 145);
     missingUnitTable->setColumnWidth(6, 175);
@@ -882,7 +882,7 @@ void InventoryCheckReconciliationDialog::setupUI()
     surplusDetailTable->setColumnWidth(0, 55);
     surplusDetailTable->setColumnWidth(1, 45);
     surplusDetailTable->setColumnWidth(2, 150);
-    surplusDetailTable->setColumnWidth(3, 155);
+    surplusDetailTable->setColumnWidth(3, 185);
     surplusDetailTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
     surplusDetailTable->setColumnWidth(5, 145);
     surplusDetailTable->setColumnWidth(6, 175);
@@ -946,7 +946,7 @@ void InventoryCheckReconciliationDialog::setupUI()
     movementDetailTable->setColumnWidth(0, 55);
     movementDetailTable->setColumnWidth(1, 45);
     movementDetailTable->setColumnWidth(2, 150);
-    movementDetailTable->setColumnWidth(3, 155);
+    movementDetailTable->setColumnWidth(3, 185);
     movementDetailTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
     movementDetailTable->setColumnWidth(5, 145);
     movementDetailTable->setColumnWidth(6, 145);
@@ -1799,7 +1799,7 @@ void InventoryCheckDetailDialog::setupUI()
     quantityTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
     quantityTable->setColumnWidth(0, 48);
     quantityTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
-    quantityTable->setColumnWidth(1, 155);
+    quantityTable->setColumnWidth(1, 185);
     quantityTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     for (int c = 3; c <= 10; ++c) {
         quantityTable->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
@@ -1857,8 +1857,18 @@ void InventoryCheckDetailDialog::setupUI()
         applyUnitStatusBtn->setStyleSheet("background-color: #16a34a; color: #ffffff; font-weight: 600; padding: 6px 14px; border-radius: 4px;");
         applyUnitStatusBtn->setEnabled(!isLocked);
 
-        batchTestBtn = new QPushButton("🛠️ Công cụ Giả lập (Test)", scanGroup);
-        batchTestBtn->setStyleSheet("background-color: #7c3aed; color: #ffffff; font-weight: 600; padding: 6px 14px; border-radius: 4px;");
+        batchTestBtn = new QPushButton("🧪", scanGroup);
+        batchTestBtn->setObjectName("simHelperBtn");
+        batchTestBtn->setFixedSize(28, 28);
+        batchTestBtn->setCursor(Qt::PointingHandCursor);
+        batchTestBtn->setFocusPolicy(Qt::NoFocus);
+        batchTestBtn->setToolTip("Công cụ giả lập máy quét barcode");
+        batchTestBtn->setStyleSheet(
+            "QPushButton { background-color: transparent; border: 1px solid transparent; border-radius: 5px; color: #94a3b8; font-size: 13px; padding: 0px; }"
+            "QPushButton:hover { background-color: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; }"
+            "QPushButton:pressed { background-color: #e2e8f0; }"
+            "QPushButton:disabled { color: #cbd5e1; }"
+        );
         batchTestBtn->setEnabled(!isLocked);
 
         sRow1->addWidget(new QLabel("Số Serial:"));
@@ -1925,7 +1935,7 @@ void InventoryCheckDetailDialog::setupUI()
         });
         unitTable->setColumnWidth(0, 45);   // STT
         unitTable->setColumnWidth(1, 150);  // Serial
-        unitTable->setColumnWidth(2, 155);  // Mã SP
+        unitTable->setColumnWidth(2, 185);  // Mã SP
         unitTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch); // Tên SP
         unitTable->setColumnWidth(4, 110);  // Trạng thái sổ
         unitTable->setColumnWidth(5, 130);  // Trạng thái thực tế
@@ -4048,7 +4058,7 @@ void InventoryCheckSimulationDialog::setupUI()
         "Số Serial (SN)", "Mã SP", "Tên sản phẩm", "Trạng thái Hệ thống", "Trạng thái Quét hiện tại"
     });
     candidateTable->setColumnWidth(0, 150); // Serial
-    candidateTable->setColumnWidth(1, 155); // Mã SP
+    candidateTable->setColumnWidth(1, 185); // Mã SP
     candidateTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch); // Tên SP
     candidateTable->setColumnWidth(3, 145); // TT Hệ thống
     candidateTable->setColumnWidth(4, 150); // TT Quét hiện tại
@@ -4544,7 +4554,7 @@ InventoryCheckInspectDialog::InventoryCheckInspectDialog(Database* database, con
 {
     setWindowFlags(Qt::Window);
     setWindowTitle(QString("Chi tiết & Đối soát Đợt Kiểm Kê: %1").arg(targetCheckCode));
-    resize(1240, 660);
+    resize(1270, 660);
     setupUI();
     loadCheckData();
 }
@@ -4692,7 +4702,7 @@ void InventoryCheckInspectDialog::setupUI()
         "Mã Serial", "Mã SP", "Tên sản phẩm", "Trạng thái HT", "Trạng thái Quét", "Phân loại", "Ghi chú"
     });
     unitTable->setColumnWidth(0, 150);
-    unitTable->setColumnWidth(1, 155);
+    unitTable->setColumnWidth(1, 185);
     unitTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
     unitTable->setColumnWidth(3, 130);
     unitTable->setColumnWidth(4, 130);
@@ -5348,7 +5358,7 @@ void InventoryCheckInspectDialog::renderSummaryTable()
             summaryTable->horizontalHeader()->setSectionResizeMode(c, QHeaderView::Interactive);
             int w = summaryTable->columnWidth(c) + 12;
             if (c == 0 && w < 48) w = 48;
-            if (c == 1 && w < 155) w = 155;
+            if (c == 1 && w < 185) w = 185;
             summaryTable->setColumnWidth(c, w);
         }
         summaryTable->horizontalHeader()->setSectionResizeMode(colCount - 1, QHeaderView::Stretch);
