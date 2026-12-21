@@ -1,6 +1,7 @@
 #include "OrderDialog.h"
 #include "CustomerDialog.h"
 #include "InventoryCheckDialog.h"
+#include "SearchableComboHelper.h"
 #include "TableClipboardHelper.h"
 #include "UiLocalization.h"
 
@@ -306,7 +307,9 @@ bool OrderDialog::eventFilter(QObject* watched, QEvent* event)
                                 || (watched == quantitySpin)
                                 || (spinEdit && watched == spinEdit);
             if (isStep2Input) {
-                if (productCombo && productCombo->view() && productCombo->view()->isVisible()) {
+                bool viewOpen = productCombo && productCombo->view() && productCombo->view()->isVisible();
+                bool compOpen = productCombo && productCombo->completer() && productCombo->completer()->popup() && productCombo->completer()->popup()->isVisible();
+                if (viewOpen || compOpen) {
                     return QDialog::eventFilter(watched, event);
                 }
                 onAddLineItem();
@@ -388,6 +391,7 @@ QWidget* OrderDialog::createStep1Widget()
     }
     sourceCodeLabel->setVisible(false);
     sourceCodeCombo->setVisible(false);
+    SearchableCombo::configureSearchableCombo(sourceCodeCombo, 10, 420);
 
     connect(sourceCodeCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), [this](int) {
         populateActiveProducts();
@@ -503,19 +507,13 @@ QWidget* OrderDialog::createStep2Widget()
         "QComboBox { font-size: 13px; padding: 4px 10px; background-color: #ffffff; color: #0f172a; border: 1.5px solid #94a3b8; border-radius: 6px; }"
         "QComboBox:focus { border: 1.5px solid #2563eb; }"
     );
-    productCombo->view()->setMinimumWidth(1000);
-    productCombo->view()->setTextElideMode(Qt::ElideNone);
-    productCombo->view()->setStyleSheet(
-        "QListView { background-color: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; }"
-        "QListView::item { padding: 6px 10px; min-height: 28px; font-size: 13px; color: #0f172a; background-color: #ffffff; }"
-        "QListView::item:hover { background-color: #eff6ff; color: #1e40af; }"
-        "QListView::item:selected { background-color: #2563eb; color: #ffffff; }"
-    );
     if (productCombo->lineEdit()) {
         productCombo->lineEdit()->setPlaceholderText("Gõ mã SP, tên SP, Barcode hoặc SKU để tìm kiếm...");
         productCombo->lineEdit()->setClearButtonEnabled(true);
         productCombo->lineEdit()->installEventFilter(this);
     }
+    connect(productCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &OrderDialog::updateProductStockHint);
     addBoxLayout->addWidget(productCombo);
 
     auto* bottomActionLayout = new QHBoxLayout();
@@ -555,22 +553,6 @@ QWidget* OrderDialog::createStep2Widget()
     bottomActionLayout->addWidget(qtyLbl);
     bottomActionLayout->addWidget(quantitySpin);
     bottomActionLayout->addWidget(addItemBtn);
-
-    if (hubType == HubType::OUTBOUND) {
-        pickUnitsBtn = new QPushButton("📦 Chọn đơn vị từ kho...", addBox);
-        pickUnitsBtn->setCursor(Qt::PointingHandCursor);
-        pickUnitsBtn->setMinimumHeight(34);
-        pickUnitsBtn->setStyleSheet(
-            "QPushButton { background-color: #7c3aed; color: #ffffff; border: none; border-radius: 6px; padding: 6px 16px; font-size: 13px; font-weight: 600; }"
-            "QPushButton:hover { background-color: #6d28d9; }"
-            "QPushButton:pressed { background-color: #5b21b6; }"
-        );
-        pickUnitsBtn->setToolTip("Chọn cụ thể từng đơn vị có sẵn trong kho cho sản phẩm này");
-        connect(pickUnitsBtn, &QPushButton::clicked, this, &OrderDialog::onPickUnitsForProduct);
-        bottomActionLayout->addWidget(pickUnitsBtn);
-    } else {
-        pickUnitsBtn = nullptr;
-    }
 
     bottomActionLayout->addSpacing(16);
     bottomActionLayout->addWidget(productStockHintLabel, 1);
@@ -1046,20 +1028,8 @@ void OrderDialog::populateCustomers(const QString& selectCode)
         customerCombo->setCurrentIndex(targetIdx);
     }
 
-    // Configure QCompleter AFTER items are inserted so MatchContains works reliably in Qt
-    auto* custCompleter = new QCompleter(customerCombo->model(), customerCombo);
-    custCompleter->setFilterMode(Qt::MatchContains);
-    custCompleter->setCaseSensitivity(Qt::CaseInsensitive);
-    custCompleter->setCompletionMode(QCompleter::PopupCompletion);
-    custCompleter->setMaxVisibleItems(10);
-    customerCombo->setCompleter(custCompleter);
-
-    connect(custCompleter, QOverload<const QModelIndex&>::of(&QCompleter::activated),
-            [this](const QModelIndex& index) {
-        if (index.isValid()) {
-            customerCombo->setCurrentIndex(index.row());
-        }
-    });
+    // Configure unified styled dropdown + QCompleter popup AFTER items are inserted
+    SearchableCombo::configureSearchableCombo(customerCombo, 10, 420);
 }
 
 void OrderDialog::populateActiveProducts()
@@ -1135,25 +1105,19 @@ void OrderDialog::populateActiveProducts()
         }
         display += QString("  (Khả dụng: %1 | BH: %2 | Lỗi: %3)").arg(avail).arg(wrt).arg(scr);
         productCombo->addItem(display, pid);
+        int rowIdx = productCombo->count() - 1;
+        productCombo->setItemData(rowIdx, code, SearchableCombo::RoleCode);
+        productCombo->setItemData(rowIdx, name, SearchableCombo::RoleName);
+        productCombo->setItemData(rowIdx, sku, SearchableCombo::RoleSku);
+        productCombo->setItemData(rowIdx, avail, SearchableCombo::RoleAvail);
+        productCombo->setItemData(rowIdx, wrt, SearchableCombo::RoleWarr);
+        productCombo->setItemData(rowIdx, scr, SearchableCombo::RoleScrap);
+        productCombo->setItemData(rowIdx, true, SearchableCombo::RoleHasStock);
     }
 
-    // Re-configure QCompleter AFTER items are inserted so MatchContains works reliably in Qt
-    auto* prodCompleter = new QCompleter(productCombo->model(), productCombo);
-    prodCompleter->setFilterMode(Qt::MatchContains);
-    prodCompleter->setCaseSensitivity(Qt::CaseInsensitive);
-    prodCompleter->setCompletionMode(QCompleter::PopupCompletion);
-    prodCompleter->setMaxVisibleItems(12);
-    productCombo->setCompleter(prodCompleter);
+    // Configure unified styled dropdown + QCompleter popup AFTER items are inserted
+    SearchableCombo::configureSearchableCombo(productCombo, 10, 620);
 
-    connect(prodCompleter, QOverload<const QModelIndex&>::of(&QCompleter::activated),
-            [this](const QModelIndex& index) {
-        if (index.isValid()) {
-            productCombo->setCurrentIndex(index.row());
-        }
-    });
-
-    connect(productCombo, QOverload<int>::of(&QComboBox::currentIndexChanged),
-            this, &OrderDialog::updateProductStockHint);
     updateProductStockHint(productCombo->currentIndex());
 }
 
@@ -1355,7 +1319,7 @@ void OrderDialog::onAddLineItem()
     if (existingIdx >= 0) {
         lineItems[existingIdx].orderedQty = newTotalQty;
     } else {
-        lineItems.push_back(OrderLineItem{pid, pCode, pName, avail, wrt, scr, addQty, {}});
+        lineItems.push_back(OrderLineItem{pid, pCode, pName, avail, wrt, scr, addQty});
     }
 
     if (hubType == HubType::OUTBOUND) {
@@ -1378,68 +1342,6 @@ void OrderDialog::onAddLineItem()
     renderMultiBatchTable();
     if (productCombo->lineEdit()) {
         productCombo->lineEdit()->selectAll();
-    }
-}
-
-void OrderDialog::onPickUnitsForProduct()
-{
-    if (!db || productCombo->count() == 0) {
-        QMessageBox::warning(this, "Thông báo", "Không có sản phẩm nào để chọn.");
-        return;
-    }
-
-    int idx = productCombo->currentIndex();
-    if (idx < 0) return;
-
-    int pid = productCombo->currentData().toInt();
-    if (pid <= 0) return;
-
-    const Table* prodTable = db->getTable("product");
-    if (!prodTable) return;
-    const Record* pRec = prodTable->getRecordById(pid);
-    if (!pRec) return;
-
-    QString pCode = pRec->has("product_code") ? QString::fromStdString(std::get<std::string>(pRec->get("product_code"))) : "";
-    QString pName = pRec->has("product_name") ? QString::fromStdString(std::get<std::string>(pRec->get("product_name"))) : "";
-
-    QString txnType = typeCombo ? typeCombo->currentData().toString() : "";
-    QString srcCodeStr = sourceCodeCombo ? sourceCodeCombo->currentData().toString().trimmed() : "";
-    if (srcCodeStr.isEmpty() && sourceCodeCombo) srcCodeStr = sourceCodeCombo->currentText().trimmed();
-    int sep = srcCodeStr.indexOf(" ");
-    if (sep > 0) srcCodeStr = srcCodeStr.left(sep).trimmed();
-
-    OutboundProductUnitPickerDialog dlg(db, pid, pCode, pName, quantitySpin->value(), txnType.toStdString(), {}, this, srcCodeStr.toStdString());
-    if (dlg.exec() == QDialog::Accepted) {
-        std::vector<std::string> chosen = dlg.getSelectedSerials();
-        if (chosen.empty()) return;
-
-        quantitySpin->setValue(static_cast<int>(chosen.size()));
-
-        int existingIdx = -1;
-        for (size_t i = 0; i < lineItems.size(); ++i) {
-            if (lineItems[i].productId == pid) {
-                existingIdx = static_cast<int>(i);
-                break;
-            }
-        }
-
-        int avail = pRec->has("available_quantity") ? std::get<int>(pRec->get("available_quantity")) : 0;
-        int wrt = pRec->has("warranty_quantity") ? std::get<int>(pRec->get("warranty_quantity")) : 0;
-        int scr = pRec->has("scrapped_quantity") ? std::get<int>(pRec->get("scrapped_quantity")) : 0;
-
-        if (existingIdx >= 0) {
-            lineItems[existingIdx].orderedQty = static_cast<int>(chosen.size());
-            lineItems[existingIdx].assignedSerials = chosen;
-        } else {
-            OrderLineItem itm{pid, pCode, pName, avail, wrt, scr, static_cast<int>(chosen.size()), chosen};
-            lineItems.push_back(itm);
-        }
-
-        renderLineItems();
-        renderMultiBatchTable();
-        QMessageBox::information(this, "Đã chọn đơn vị thành công",
-            QString("Đã chọn %1 đơn vị cho sản phẩm [%2] %3.\nCác Serial này sẽ tự động gán vào đợt xuất khi đơn được lưu.")
-                .arg(chosen.size()).arg(pCode, pName));
     }
 }
 
@@ -1466,9 +1368,6 @@ void OrderDialog::renderLineItems()
             QString("KD: %1 | BH: %2 | Lỗi/hỏng: %3").arg(item.availQty).arg(item.warrantyQty).arg(item.scrappedQty)
         );
         QString qtyStr = QString::number(item.orderedQty);
-        if (!item.assignedSerials.empty()) {
-            qtyStr += QString(" (%1 đơn vị đã chọn)").arg(item.assignedSerials.size());
-        }
 
         QString curType = typeCombo ? typeCombo->currentData().toString() : "";
         int eligibleStock = item.availQty;
@@ -1684,20 +1583,6 @@ void OrderDialog::onSaveOrder()
                 std::string col = (hubType == HubType::INBOUND) ? "inbound_code" : "outbound_code";
                 if (r->has(col) && holds_alternative<std::string>(r->get(col))) {
                     createdOrderCode = QString::fromStdString(get<std::string>(r->get(col)));
-                }
-            }
-        }
-    }
-
-    // Auto-dispatch assigned serials if any
-    if (hubType == HubType::OUTBOUND && !createdOrderCode.isEmpty() && db) {
-        int firstShipId = user_query::get_first_shipment_id_for_order(db, createdOrderCode.toStdString());
-        if (firstShipId > 0) {
-            for (const auto& item : lineItems) {
-                if (!item.assignedSerials.empty()) {
-                    Vector<std::string> sVec;
-                    for (const auto& s : item.assignedSerials) sVec.push_back(s);
-                    user_update::dispatchUnitsForShipment(db, firstShipId, item.productId, sVec);
                 }
             }
         }

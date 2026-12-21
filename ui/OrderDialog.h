@@ -55,7 +55,6 @@ private:
         int warrantyQty;
         int scrappedQty;
         int orderedQty;
-        std::vector<std::string> assignedSerials;
     };
 
     struct MultiBatchDef {
@@ -70,7 +69,6 @@ private:
     void onOrderTypeChanged(int index);
     void onQuickAddCustomer();
     void onAddLineItem();
-    void onPickUnitsForProduct();
     void removeLineItem(int row);
     void renderLineItems();
     void onSaveOrder();
@@ -119,7 +117,6 @@ private:
     QComboBox* productCombo = nullptr;
     QSpinBox* quantitySpin = nullptr;
     QPushButton* addItemBtn = nullptr;
-    QPushButton* pickUnitsBtn = nullptr;
     QLabel* productStockHintLabel = nullptr;
     QTableWidget* itemsTable = nullptr;
     QLabel* itemsSummaryLabel = nullptr;

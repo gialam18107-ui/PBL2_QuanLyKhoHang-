@@ -1,6 +1,7 @@
 #include "ui/AdjustmentMovementDialog.h"
 #include "ui/OrderDialog.h"
 #include "ui/InventoryCheckDialog.h"
+#include "ui/SearchableComboHelper.h"
 #include "ui/TableClipboardHelper.h"
 #include "ui/UiLocalization.h"
 #include <QGridLayout>
@@ -340,9 +341,17 @@ void AdjustmentMovementCreateDialog::populateProducts(const QString& filterCheck
         std::string code = r.has("product_code") && std::holds_alternative<std::string>(r.get("product_code")) ? std::get<std::string>(r.get("product_code")) : "";
         std::string name = r.has("product_name") && std::holds_alternative<std::string>(r.get("product_name")) ? std::get<std::string>(r.get("product_name")) : "";
 
-        QString label = QString("%1 — %2").arg(QString::fromStdString(code), QString::fromStdString(name));
+        QString qCode = QString::fromStdString(code);
+        QString qName = QString::fromStdString(name);
+        QString label = QString("%1 — %2").arg(qCode, qName);
         productCombo->addItem(label, pid);
+        int rowIdx = productCombo->count() - 1;
+        productCombo->setItemData(rowIdx, qCode, SearchableCombo::RoleCode);
+        productCombo->setItemData(rowIdx, qName, SearchableCombo::RoleName);
+        productCombo->setItemData(rowIdx, false, SearchableCombo::RoleHasStock);
     }
+
+    SearchableCombo::configureSearchableCombo(productCombo, 10, 520);
 }
 
 void AdjustmentMovementCreateDialog::populateReasons()
@@ -382,6 +391,8 @@ void AdjustmentMovementCreateDialog::populateChecks()
             sourceCheckCombo->addItem(QString("%1 [%2]").arg(code, UiLocalization::localizeCheckType(type)), code);
         }
     }
+
+    SearchableCombo::configureSearchableCombo(sourceCheckCombo, 10, 420);
 }
 
 void AdjustmentMovementCreateDialog::onAddItem()
