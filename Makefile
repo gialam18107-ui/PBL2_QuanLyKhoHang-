@@ -35,6 +35,9 @@ $(BUILD_DIR)/main.o: main.cpp | $(BUILD_DIRS)
 $(BUILD_DIR)/test/test_inventory_check_ui.o: test/test_inventory_check_ui.cpp | $(BUILD_DIRS)
 	$(CXX) $(CXXFLAGS) $(QT_CXXFLAGS) -c $< -o $@
 
+$(BUILD_DIR)/test/test_ui_layout_audit.o: test/test_ui_layout_audit.cpp | $(BUILD_DIRS)
+	$(CXX) $(CXXFLAGS) $(QT_CXXFLAGS) -c $< -o $@
+
 # Compile test files into $(BUILD_DIR)/test
 $(BUILD_DIR)/test/%.o: test/%.cpp | $(BUILD_DIRS)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
@@ -64,6 +67,10 @@ guiding.exe: $(BUILD_DIR)/guiding.o $(CORE_OBJS)
 
 # Qt6 UI test executable for inventory check & related dialogs
 test_inventory_check_ui.exe test/test_inventory_check_ui.exe: $(BUILD_DIR)/test/test_inventory_check_ui.o $(UI_OBJS) $(CORE_OBJS)
+	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
+
+# Qt6 UI layout & sizing audit tool
+test_ui_layout_audit.exe test/test_ui_layout_audit.exe: $(BUILD_DIR)/test/test_ui_layout_audit.o $(UI_OBJS) $(CORE_OBJS)
 	$(CXX) $(CXXFLAGS) $^ $(QT_LIBS) -o $@
 
 # Pattern to build test executable test/<name>.exe from test/<name>.cpp
