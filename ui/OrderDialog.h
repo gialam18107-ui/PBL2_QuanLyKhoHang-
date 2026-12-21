@@ -122,7 +122,7 @@ private:
     QTableWidget* itemsTable = nullptr;
     QLabel* itemsSummaryLabel = nullptr;
 
-    void updateProductStockHint(const user_query::PickerProductInfo& info);
+    void updateProductStockHint(const Record& productRec);
 
 
     // Logistics allocation controls (Rule 4.3)

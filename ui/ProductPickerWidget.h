@@ -14,19 +14,30 @@
 #include <QWidget>
 
 #include <functional>
-#include <vector>
 
 #include "database/Database.h"
+#include "database/Record.h"
 #include "schema/UserQuery.h"
 #include "ui/TableClipboardHelper.h"
 
 /**
  * @brief Reusable catalog picker for OrderDialog (Inbound/Outbound) and AdjustmentMovementCreateDialog.
  * Uses user_query::search_products_for_picker (Hash O(1) exact lookup -> HashTree category/brand/is_sold
- * narrowing -> multi-token live name filter).
+ * narrowing -> multi-token live name filter), returning authentic product table Record entries.
  */
 class ProductPickerWidget : public QWidget {
 public:
+    static int recInt(const Record& r, const std::string& col, int def = 0) {
+        return (r.has(col) && std::holds_alternative<int>(r.get(col))) ? std::get<int>(r.get(col)) : def;
+    }
+    static QString recQStr(const Record& r, const std::string& col) {
+        return (r.has(col) && std::holds_alternative<std::string>(r.get(col)))
+            ? QString::fromStdString(std::get<std::string>(r.get(col))) : QString();
+    }
+    static bool recBool(const Record& r, const std::string& col, bool def = true) {
+        return (r.has(col) && std::holds_alternative<bool>(r.get(col))) ? std::get<bool>(r.get(col)) : def;
+    }
+
     explicit ProductPickerWidget(Database* database, bool onlySoldProducts, QWidget* parent = nullptr)
         : QWidget(parent), db(database), onlySold(onlySoldProducts) {
         setupUI();
@@ -36,8 +47,8 @@ public:
 
     ~ProductPickerWidget() override = default;
 
-    std::function<void(const user_query::PickerProductInfo&)> onSelectionChanged;
-    std::function<void(const user_query::PickerProductInfo&, bool exactHashHit)> onQuickAddRequested;
+    std::function<void(const Record&)> onSelectionChanged;
+    std::function<void(const Record&, bool exactHashHit)> onQuickAddRequested;
 
     void setAllowedProductIds(const Vector<int>& pids) {
         allowedProductIds = pids;
@@ -51,7 +62,6 @@ public:
         const QString cat = categoryCombo ? categoryCombo->currentData().toString().trimmed() : QString();
         const QString br = brandCombo ? brandCombo->currentData().toString().trimmed() : QString();
 
-        Vector<user_query::PickerProductInfo> found;
         bool exactMatch = false;
         user_query::search_products_for_picker(
             db,
@@ -60,15 +70,9 @@ public:
             br.toStdString(),
             onlySold,
             allowedProductIds,
-            found,
+            items,
             exactMatch
         );
-
-        items.clear();
-        items.reserve(found.size());
-        for (size_t i = 0; i < found.size(); ++i) {
-            items.push_back(found[i]);
-        }
 
         renderCatalog();
     }
@@ -76,7 +80,7 @@ public:
     bool selectProductById(int productId) {
         if (!catalogTable || productId <= 0) return false;
         for (size_t i = 0; i < items.size(); ++i) {
-            if (items[i].productId == productId) {
+            if (recInt(items[i], "product_id", 0) == productId) {
                 catalogTable->selectRow(static_cast<int>(i));
                 catalogTable->scrollToItem(catalogTable->item(static_cast<int>(i), 0));
                 return true;
@@ -91,8 +95,8 @@ public:
         return row >= 0 && static_cast<size_t>(row) < items.size();
     }
 
-    user_query::PickerProductInfo getSelectedProduct() const {
-        if (!hasSelection()) return user_query::PickerProductInfo{};
+    Record getSelectedProduct() const {
+        if (!hasSelection()) return Record{};
         return items[static_cast<size_t>(catalogTable->currentRow())];
     }
 
@@ -294,16 +298,16 @@ private:
         nameFont.setWeight(QFont::DemiBold);
 
         for (int r = 0; r < static_cast<int>(items.size()); ++r) {
-            const auto& info = items[static_cast<size_t>(r)];
+            const Record& rec = items[static_cast<size_t>(r)];
 
-            auto* itName = new QTableWidgetItem(QString::fromStdString(info.productName));
+            auto* itName = new QTableWidgetItem(recQStr(rec, "product_name"));
             itName->setFont(nameFont);
             itName->setForeground(QColor("#0f172a"));
 
-            auto* itCode = new QTableWidgetItem(QString::fromStdString(info.productCode));
+            auto* itCode = new QTableWidgetItem(recQStr(rec, "product_code"));
             itCode->setForeground(QColor("#1d4ed8"));
 
-            auto* itCat = new QTableWidgetItem(QString::fromStdString(info.category));
+            auto* itCat = new QTableWidgetItem(recQStr(rec, "category"));
             itCat->setTextAlignment(Qt::AlignCenter);
             itCat->setForeground(QColor("#475569"));
 
@@ -322,9 +326,9 @@ private:
             catalogTable->setItem(r, 0, itName);
             catalogTable->setItem(r, 1, itCode);
             catalogTable->setItem(r, 2, itCat);
-            catalogTable->setItem(r, 3, makeQtyItem(info.availQty, "#15803d"));
-            catalogTable->setItem(r, 4, makeQtyItem(info.warrantyQty, "#b45309"));
-            catalogTable->setItem(r, 5, makeQtyItem(info.scrappedQty, "#dc2626"));
+            catalogTable->setItem(r, 3, makeQtyItem(recInt(rec, "available_quantity", 0), "#15803d"));
+            catalogTable->setItem(r, 4, makeQtyItem(recInt(rec, "warranty_quantity", 0), "#b45309"));
+            catalogTable->setItem(r, 5, makeQtyItem(recInt(rec, "scrapped_quantity", 0), "#dc2626"));
         }
 
         catalogTable->blockSignals(false);
@@ -363,7 +367,7 @@ private:
 
         // Check O(1) Hash exact lookup first when keyword is non-empty
         if (!kw.isEmpty()) {
-            Vector<user_query::PickerProductInfo> exactResults;
+            Vector<Record> exactResults;
             bool exactHit = false;
             user_query::search_products_for_picker(
                 db,
@@ -376,7 +380,7 @@ private:
                 exactHit
             );
             if (exactHit && !exactResults.empty()) {
-                selectProductById(exactResults[0].productId);
+                selectProductById(recInt(exactResults[0], "product_id", 0));
                 if (onQuickAddRequested) {
                     onQuickAddRequested(exactResults[0], true);
                 }
@@ -392,7 +396,7 @@ private:
     Database* db = nullptr;
     bool onlySold = true;
     Vector<int> allowedProductIds;
-    std::vector<user_query::PickerProductInfo> items;
+    Vector<Record> items;
 
     QComboBox* categoryCombo = nullptr;
     QComboBox* brandCombo = nullptr;

@@ -3174,23 +3174,6 @@ bool get_unit_live_info_by_serial(
 	return false;
 }
 
-static PickerProductInfo buildPickerProductInfo(const Record& r) {
-	PickerProductInfo info;
-	info.productId = safeGetInt(r, "product_id", 0);
-	info.productCode = safeGetStr(r, "product_code");
-	info.productName = safeGetStr(r, "product_name");
-	info.sku = safeGetStr(r, "sku");
-	info.barcode = safeGetStr(r, "barcode");
-	info.brand = safeGetStr(r, "brand");
-	info.category = safeGetStr(r, "category");
-	info.availQty = safeGetInt(r, "available_quantity", safeGetInt(r, "available_quan", 0));
-	info.warrantyQty = safeGetInt(r, "warranty_quantity", safeGetInt(r, "warranty_quan", 0));
-	info.scrappedQty = safeGetInt(r, "scrapped_quantity", safeGetInt(r, "scrapped_quan", 0));
-	info.isSold = (r.has("is_sold") && holds_alternative<bool>(r.get("is_sold")))
-		? get<bool>(r.get("is_sold")) : true;
-	return info;
-}
-
 static string trimStr(const string& s) {
 	size_t start = 0;
 	while (start < s.size() && (s[start] == ' ' || s[start] == '\t' || s[start] == '\r' || s[start] == '\n')) {
@@ -3236,7 +3219,7 @@ bool search_products_for_picker(
 	const string& brandFilter,
 	bool onlySold,
 	const Vector<int>& allowedProductIds,
-	Vector<PickerProductInfo>& results,
+	Vector<Record>& results,
 	bool& outExactHashMatch
 ) {
 	results.clear();
@@ -3258,12 +3241,15 @@ bool search_products_for_picker(
 		}
 	}
 
-	auto passesFilters = [&](const PickerProductInfo& info) -> bool {
-		if (info.productId <= 0) return false;
-		if (onlySold && !info.isSold) return false;
-		if (!cat.empty() && toLowerStr(info.category) != toLowerStr(cat)) return false;
-		if (!br.empty() && toLowerStr(info.brand) != toLowerStr(br)) return false;
-		if (hasAllowed && !allowedMap.contains(info.productId)) return false;
+	auto passesFilters = [&](const Record& r) -> bool {
+		int productId = safeGetInt(r, "product_id", 0);
+		if (productId <= 0) return false;
+		bool isSold = (r.has("is_sold") && holds_alternative<bool>(r.get("is_sold")))
+			? get<bool>(r.get("is_sold")) : true;
+		if (onlySold && !isSold) return false;
+		if (!cat.empty() && toLowerStr(safeGetStr(r, "category")) != toLowerStr(cat)) return false;
+		if (!br.empty() && toLowerStr(safeGetStr(r, "brand")) != toLowerStr(br)) return false;
+		if (hasAllowed && !allowedMap.contains(productId)) return false;
 		return true;
 	};
 
@@ -3272,9 +3258,8 @@ bool search_products_for_picker(
 		const string keyUpper = toUpperStr(key);
 		auto tryExactCol = [&](const string& colName, const string& lookupVal) -> bool {
 			for (const auto& r : prodTbl->view(colName, Value(lookupVal))) {
-				PickerProductInfo info = buildPickerProductInfo(r);
-				if (passesFilters(info)) {
-					results.push_back(info);
+				if (passesFilters(r)) {
+					results.push_back(r);
 					outExactHashMatch = true;
 					return true;
 				}
@@ -3305,14 +3290,13 @@ bool search_products_for_picker(
 	}
 
 	for (const auto& r : source) {
-		PickerProductInfo info = buildPickerProductInfo(r);
-		if (!passesFilters(info)) continue;
+		if (!passesFilters(r)) continue;
 
 		if (!tokens.empty()) {
-			const string haystackName = toLowerStr(info.productName);
-			const string haystackCode = toLowerStr(info.productCode);
-			const string haystackSku = toLowerStr(info.sku);
-			const string haystackBarcode = toLowerStr(info.barcode);
+			const string haystackName = toLowerStr(safeGetStr(r, "product_name"));
+			const string haystackCode = toLowerStr(safeGetStr(r, "product_code"));
+			const string haystackSku = toLowerStr(safeGetStr(r, "sku"));
+			const string haystackBarcode = toLowerStr(safeGetStr(r, "barcode"));
 			bool allMatch = true;
 			for (size_t t = 0; t < tokens.size(); ++t) {
 				const string& tok = tokens[t];
@@ -3327,7 +3311,7 @@ bool search_products_for_picker(
 			if (!allMatch) continue;
 		}
 
-		results.push_back(info);
+		results.push_back(r);
 	}
 
 	return !results.empty();

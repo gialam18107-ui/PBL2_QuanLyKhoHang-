@@ -256,10 +256,10 @@ void AdjustmentMovementCreateDialog::setupUI()
     connect(quantitySpin, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) {
         updateSelectedStockHint();
     });
-    productPicker->onSelectionChanged = [this](const user_query::PickerProductInfo&) {
+    productPicker->onSelectionChanged = [this](const Record&) {
         updateSelectedStockHint();
     };
-    productPicker->onQuickAddRequested = [this](const user_query::PickerProductInfo&, bool) {
+    productPicker->onQuickAddRequested = [this](const Record&, bool) {
         onAddItem();
     };
 
@@ -395,16 +395,19 @@ void AdjustmentMovementCreateDialog::updateSelectedStockHint()
         return;
     }
 
-    const auto info = productPicker->getSelectedProduct();
+    const Record rec = productPicker->getSelectedProduct();
+    const int avail = ProductPickerWidget::recInt(rec, "available_quantity", 0);
+    const int wrt = ProductPickerWidget::recInt(rec, "warranty_quantity", 0);
+    const int scr = ProductPickerWidget::recInt(rec, "scrapped_quantity", 0);
     QString fromSt = fromStatusCombo ? fromStatusCombo->currentData().toString() : "AVAILABLE";
-    int srcStock = info.availQty;
-    if (fromSt == "WARRANTY") srcStock = info.warrantyQty;
-    else if (fromSt == "SCRAPPED") srcStock = info.scrappedQty;
+    int srcStock = avail;
+    if (fromSt == "WARRANTY") srcStock = wrt;
+    else if (fromSt == "SCRAPPED") srcStock = scr;
 
     int reqQty = quantitySpin ? quantitySpin->value() : 1;
     QString baseText = QString("<b>%1</b>  —  Tồn hiện tại: KD: <b>%2</b> | BH: <b>%3</b> | Lỗi: <b>%4</b>")
-        .arg(QString::fromStdString(info.productName))
-        .arg(info.availQty).arg(info.warrantyQty).arg(info.scrappedQty);
+        .arg(ProductPickerWidget::recQStr(rec, "product_name"))
+        .arg(avail).arg(wrt).arg(scr);
 
     if (reqQty > srcStock) {
         stockHintLabel->setText(
@@ -466,8 +469,8 @@ void AdjustmentMovementCreateDialog::onAddItem()
         return;
     }
 
-    const auto info = productPicker->getSelectedProduct();
-    int pid = info.productId;
+    const Record rec = productPicker->getSelectedProduct();
+    int pid = ProductPickerWidget::recInt(rec, "product_id", 0);
     if (pid <= 0) {
         QMessageBox::warning(this, "Chưa chọn sản phẩm", "Vui lòng chọn sản phẩm cần điều chuyển.");
         return;
@@ -493,8 +496,8 @@ void AdjustmentMovementCreateDialog::onAddItem()
         return;
     }
 
-    QString pCode = QString::fromStdString(info.productCode);
-    QString pName = QString::fromStdString(info.productName);
+    QString pCode = ProductPickerWidget::recQStr(rec, "product_code");
+    QString pName = ProductPickerWidget::recQStr(rec, "product_name");
 
     // Nếu đã tồn tại bản ghi cùng sản phẩm và cặp trạng thái (từ -> sang), cộng dồn số lượng
     for (size_t i = 0; i < stagedItems.size(); ++i) {
@@ -514,9 +517,9 @@ void AdjustmentMovementCreateDialog::onAddItem()
     item.productId = pid;
     item.productCode = pCode;
     item.productName = pName;
-    item.availQty = info.availQty;
-    item.warrantyQty = info.warrantyQty;
-    item.scrappedQty = info.scrappedQty;
+    item.availQty = ProductPickerWidget::recInt(rec, "available_quantity", 0);
+    item.warrantyQty = ProductPickerWidget::recInt(rec, "warranty_quantity", 0);
+    item.scrappedQty = ProductPickerWidget::recInt(rec, "scrapped_quantity", 0);
     item.fromStatus = fromSt;
     item.toStatus = toSt;
     item.quantity = qty;

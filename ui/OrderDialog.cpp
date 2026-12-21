@@ -532,10 +532,10 @@ QWidget* OrderDialog::createStep2Widget()
     actionLayout->addWidget(addItemBtn);
     topLayout->addWidget(actionBar, 0);
 
-    productPicker->onSelectionChanged = [this](const user_query::PickerProductInfo& info) {
-        updateProductStockHint(info);
+    productPicker->onSelectionChanged = [this](const Record& rec) {
+        updateProductStockHint(rec);
     };
-    productPicker->onQuickAddRequested = [this](const user_query::PickerProductInfo&, bool) {
+    productPicker->onQuickAddRequested = [this](const Record&, bool) {
         onAddLineItem();
     };
 
@@ -1057,19 +1057,19 @@ void OrderDialog::populateActiveProducts()
     updateProductStockHint(productPicker->getSelectedProduct());
 }
 
-void OrderDialog::updateProductStockHint(const user_query::PickerProductInfo& info)
+void OrderDialog::updateProductStockHint(const Record& productRec)
 {
     if (!productStockHintLabel) return;
-    if (info.productId <= 0) {
+    if (ProductPickerWidget::recInt(productRec, "product_id", 0) <= 0) {
         productStockHintLabel->setText("Chọn một sản phẩm ở danh sách trên để xem tồn kho và thêm vào đơn.");
         productStockHintLabel->setStyleSheet("font-size: 12.5px; color: #64748b;");
         return;
     }
 
-    const int avail = info.availQty;
-    const int wrt = info.warrantyQty;
-    const int scr = info.scrappedQty;
-    const QString nameHtml = QString("<b>%1</b>").arg(QString::fromStdString(info.productName));
+    const int avail = ProductPickerWidget::recInt(productRec, "available_quantity", 0);
+    const int wrt = ProductPickerWidget::recInt(productRec, "warranty_quantity", 0);
+    const int scr = ProductPickerWidget::recInt(productRec, "scrapped_quantity", 0);
+    const QString nameHtml = QString("<b>%1</b>").arg(ProductPickerWidget::recQStr(productRec, "product_name"));
 
     QString txnType = typeCombo ? typeCombo->currentData().toString() : "";
     bool isAdjOut = (txnType == "ADJUSTMENT_OUT" || txnType == "ADJ");
@@ -1151,22 +1151,22 @@ void OrderDialog::onAddLineItem()
         return;
     }
 
-    const user_query::PickerProductInfo info = productPicker->getSelectedProduct();
-    int pid = info.productId;
+    const Record rec = productPicker->getSelectedProduct();
+    int pid = ProductPickerWidget::recInt(rec, "product_id", 0);
     int addQty = quantitySpin->value();
     if (pid <= 0 || addQty <= 0) return;
 
-    if (!info.isSold) {
+    QString pCode = ProductPickerWidget::recQStr(rec, "product_code");
+    if (!ProductPickerWidget::recBool(rec, "is_sold", true)) {
         QMessageBox::warning(this, "Sản phẩm ngừng kinh doanh",
-            QString("Sản phẩm [%1] đã ngừng kinh doanh, không thể thêm vào đơn.").arg(QString::fromStdString(info.productCode)));
+            QString("Sản phẩm [%1] đã ngừng kinh doanh, không thể thêm vào đơn.").arg(pCode));
         return;
     }
 
-    QString pCode = QString::fromStdString(info.productCode);
-    QString pName = QString::fromStdString(info.productName);
-    int avail = info.availQty;
-    int wrt = info.warrantyQty;
-    int scr = info.scrappedQty;
+    QString pName = ProductPickerWidget::recQStr(rec, "product_name");
+    int avail = ProductPickerWidget::recInt(rec, "available_quantity", 0);
+    int wrt = ProductPickerWidget::recInt(rec, "warranty_quantity", 0);
+    int scr = ProductPickerWidget::recInt(rec, "scrapped_quantity", 0);
 
     int existingIdx = -1;
     for (size_t i = 0; i < lineItems.size(); ++i) {
@@ -5195,13 +5195,13 @@ void UnitEntryDialog::filterInboundProductTable()
         for (const auto& itm : batchItems) {
             batchPids.push_back(itm.productId);
         }
-        Vector<user_query::PickerProductInfo> found;
+        Vector<Record> found;
         bool exactHash = false;
         user_query::search_products_for_picker(
             db, kw.toStdString(), "", "", false, batchPids, found, exactHash
         );
         for (size_t i = 0; i < found.size(); ++i) {
-            matchedPids.insert(found[i].productId);
+            matchedPids.insert(ProductPickerWidget::recInt(found[i], "product_id", 0));
         }
     }
 
