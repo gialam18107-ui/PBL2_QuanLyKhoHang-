@@ -2,6 +2,7 @@
 #include "ui/OrderDialog.h"
 #include "ui/InventoryCheckDialog.h"
 #include "ui/SearchableComboHelper.h"
+#include "ui/SearchMatchHelper.h"
 #include "ui/TableClipboardHelper.h"
 #include "ui/UiLocalization.h"
 #include <QGridLayout>
@@ -868,14 +869,14 @@ void AdjustmentProductUnitPickerDialog::loadCandidates()
 
 void AdjustmentProductUnitPickerDialog::filterTable()
 {
-    QString kw = searchInput ? searchInput->text().trimmed().toUpper() : "";
+    const QStringList tokens = SearchMatch::tokenize(searchInput ? searchInput->text() : QString());
     unitsTable->blockSignals(true);
     unitsTable->setUpdatesEnabled(false);
     unitsTable->setRowCount(0);
 
     std::vector<const CandidateRow*> visible;
     for (const auto& cr : candidateList) {
-        if (!kw.isEmpty() && !QString::fromStdString(cr.serial).toUpper().contains(kw)) continue;
+        if (!SearchMatch::matchesTokens(tokens, {QString::fromStdString(cr.serial)})) continue;
         visible.push_back(&cr);
     }
 
@@ -1225,14 +1226,14 @@ void AdjustmentSimulationDialog::loadCandidatesForSelectedLine()
 
 void AdjustmentSimulationDialog::filterCandidates()
 {
-    QString kw = searchSerialInput ? searchSerialInput->text().trimmed().toUpper() : "";
+    const QStringList tokens = SearchMatch::tokenize(searchSerialInput ? searchSerialInput->text() : QString());
     candidatesTable->blockSignals(true);
     candidatesTable->setUpdatesEnabled(false);
     candidatesTable->setRowCount(0);
 
     std::vector<const LineCandidate*> visible;
     for (const auto& lc : currentCandidates) {
-        if (!kw.isEmpty() && !QString::fromStdString(lc.serial).toUpper().contains(kw)) continue;
+        if (!SearchMatch::matchesTokens(tokens, {QString::fromStdString(lc.serial)})) continue;
         visible.push_back(&lc);
     }
 
@@ -2048,31 +2049,18 @@ void AdjustmentMovementDetailDialog::refreshUnitsTable(bool scrollToBottom)
 void AdjustmentMovementDetailDialog::applyDetailTableFilter()
 {
     if (!detailTable) return;
-    QString q = detailSearchEdit ? detailSearchEdit->text().trimmed().toLower() : QString();
+    const QStringList tokens = SearchMatch::tokenize(detailSearchEdit ? detailSearchEdit->text() : QString());
     for (int r = 0; r < detailTable->rowCount(); ++r) {
-        if (q.isEmpty()) {
-            detailTable->setRowHidden(r, false);
-        } else {
-            QString code = detailTable->item(r, 0) ? detailTable->item(r, 0)->text().toLower() : QString();
-            QString name = detailTable->item(r, 1) ? detailTable->item(r, 1)->text().toLower() : QString();
-            detailTable->setRowHidden(r, !code.contains(q) && !name.contains(q));
-        }
+        detailTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(detailTable, r, tokens, {0, 1}));
     }
 }
 
 void AdjustmentMovementDetailDialog::applyUnitsTableFilter()
 {
     if (!unitsTable) return;
-    QString q = unitsSearchEdit ? unitsSearchEdit->text().trimmed().toLower() : QString();
+    const QStringList tokens = SearchMatch::tokenize(unitsSearchEdit ? unitsSearchEdit->text() : QString());
     for (int r = 0; r < unitsTable->rowCount(); ++r) {
-        if (q.isEmpty()) {
-            unitsTable->setRowHidden(r, false);
-        } else {
-            QString sn = unitsTable->item(r, 1) ? unitsTable->item(r, 1)->text().toLower() : QString();
-            QString code = unitsTable->item(r, 2) ? unitsTable->item(r, 2)->text().toLower() : QString();
-            QString name = unitsTable->item(r, 3) ? unitsTable->item(r, 3)->text().toLower() : QString();
-            unitsTable->setRowHidden(r, !sn.contains(q) && !code.contains(q) && !name.contains(q));
-        }
+        unitsTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(unitsTable, r, tokens, {1, 2, 3}));
     }
 }
 

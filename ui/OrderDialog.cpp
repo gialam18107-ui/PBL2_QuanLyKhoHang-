@@ -2,6 +2,7 @@
 #include "CustomerDialog.h"
 #include "InventoryCheckDialog.h"
 #include "SearchableComboHelper.h"
+#include "SearchMatchHelper.h"
 #include "TableClipboardHelper.h"
 #include "UiLocalization.h"
 
@@ -2852,10 +2853,10 @@ void OutboundProductUnitPickerDialog::loadCandidates()
 
 void OutboundProductUnitPickerDialog::filterTable()
 {
-    QString q = searchInput ? searchInput->text().trimmed().toLower() : "";
+    const QStringList tokens = SearchMatch::tokenize(searchInput ? searchInput->text() : QString());
     std::vector<const CandidateRow*> visible;
     for (const auto& c : candidateList) {
-        if (!q.isEmpty() && !QString::fromStdString(c.serial).toLower().contains(q)) continue;
+        if (!SearchMatch::matchesTokens(tokens, {QString::fromStdString(c.serial)})) continue;
         visible.push_back(&c);
     }
 
@@ -3268,13 +3269,17 @@ void SimulationToolDialog::filterTable()
 {
     int filterPid = productFilterCombo ? productFilterCombo->currentData().toInt() : -1;
     bool onlyEligible = onlyEligibleCheck && onlyEligibleCheck->isChecked();
-    QString query = searchSerialInput ? searchSerialInput->text().trimmed() : "";
+    const QStringList tokens = SearchMatch::tokenize(searchSerialInput ? searchSerialInput->text() : QString());
 
     std::vector<const CandidateUnit*> displayList;
     for (const auto& c : candidates) {
         if (filterPid > 0 && c.productId != filterPid) continue;
         if (onlyEligible && !c.isEligible) continue;
-        if (!query.isEmpty() && !QString::fromStdString(c.serial).contains(query, Qt::CaseInsensitive)) continue;
+        if (!SearchMatch::matchesTokens(tokens, {
+                QString::fromStdString(c.serial),
+                QString::fromStdString(c.productCode),
+                QString::fromStdString(c.productName)
+            })) continue;
         displayList.push_back(&c);
     }
 
@@ -3868,15 +3873,9 @@ void UnitEntryDialog::setupUI()
     batchProductSearchInput->setMinimumWidth(250);
     batchProductSearchInput->setMaximumWidth(320);
     connect(batchProductSearchInput, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < batchOverviewTable->rowCount(); ++r) {
-            if (q.isEmpty()) {
-                batchOverviewTable->setRowHidden(r, false);
-            } else {
-                QString code = batchOverviewTable->item(r, 0) ? batchOverviewTable->item(r, 0)->text().toLower() : "";
-                QString name = batchOverviewTable->item(r, 1) ? batchOverviewTable->item(r, 1)->text().toLower() : "";
-                batchOverviewTable->setRowHidden(r, !code.contains(q) && !name.contains(q));
-            }
+            batchOverviewTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(batchOverviewTable, r, tokens, {0, 1}));
         }
     });
     prodSearchRow->addWidget(batchProductSearchInput);
@@ -3959,16 +3958,9 @@ void UnitEntryDialog::setupUI()
     batchUnitSearchInput->setClearButtonEnabled(true);
     batchUnitSearchInput->setMaximumWidth(280);
     connect(batchUnitSearchInput, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < batchUnitsTable->rowCount(); ++r) {
-            if (q.isEmpty()) {
-                batchUnitsTable->setRowHidden(r, false);
-            } else {
-                QString sn = batchUnitsTable->item(r, 1) ? batchUnitsTable->item(r, 1)->text().toLower() : "";
-                QString code = batchUnitsTable->item(r, 2) ? batchUnitsTable->item(r, 2)->text().toLower() : "";
-                QString name = batchUnitsTable->item(r, 3) ? batchUnitsTable->item(r, 3)->text().toLower() : "";
-                batchUnitsTable->setRowHidden(r, !sn.contains(q) && !code.contains(q) && !name.contains(q));
-            }
+            batchUnitsTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(batchUnitsTable, r, tokens, {1, 2, 3}));
         }
     });
     bHeaderRow->addWidget(batchUnitSearchInput);

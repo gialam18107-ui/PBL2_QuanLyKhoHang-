@@ -18,11 +18,75 @@ inline string stripPrefix(const string &col, const string &prefix) {
 	return col;
 }
 
-// Convert string to lower case
-inline string toLowerStr(string s) {
-	for (char &c : s)
-		c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
-	return s;
+// Convert UTF-8 string to lower case (ASCII + Vietnamese accented letters, preserving diacritics)
+inline string toLowerStr(const string &s) {
+	string out;
+	out.reserve(s.size());
+	size_t i = 0;
+	while (i < s.size()) {
+		unsigned char b0 = static_cast<unsigned char>(s[i]);
+		if (b0 < 0x80u) {
+			if (b0 >= 'A' && b0 <= 'Z') {
+				out.push_back(static_cast<char>(b0 - 'A' + 'a'));
+			} else {
+				out.push_back(static_cast<char>(b0));
+			}
+			++i;
+		} else if ((b0 & 0xE0u) == 0xC0u && i + 1 < s.size()) {
+			unsigned char b1 = static_cast<unsigned char>(s[i + 1]);
+			if ((b1 & 0xC0u) == 0x80u) {
+				unsigned int cp = ((b0 & 0x1Fu) << 6) | (b1 & 0x3Fu);
+				if (cp >= 0x00C0u && cp <= 0x00DEu && cp != 0x00D7u) {
+					cp += 0x20u;
+				} else if (cp == 0x0102u || cp == 0x0110u || cp == 0x0128u ||
+				           cp == 0x0168u || cp == 0x01A0u || cp == 0x01AFu) {
+					cp += 1u;
+				}
+				out.push_back(static_cast<char>(0xC0u | (cp >> 6)));
+				out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				i += 2;
+			} else {
+				out.push_back(static_cast<char>(b0));
+				++i;
+			}
+		} else if ((b0 & 0xF0u) == 0xE0u && i + 2 < s.size()) {
+			unsigned char b1 = static_cast<unsigned char>(s[i + 1]);
+			unsigned char b2 = static_cast<unsigned char>(s[i + 2]);
+			if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u) {
+				unsigned int cp = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
+				if (cp >= 0x1EA0u && cp <= 0x1EF8u && (cp & 1u) == 0u) {
+					cp += 1u;
+				}
+				out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
+				out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
+				out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
+				i += 3;
+			} else {
+				out.push_back(static_cast<char>(b0));
+				++i;
+			}
+		} else {
+			out.push_back(static_cast<char>(b0));
+			++i;
+		}
+	}
+	return out;
+}
+
+inline void splitWhitespaceTokens(const string &lowerStr, Vector<string> &tokens) {
+	tokens.clear();
+	size_t i = 0;
+	while (i < lowerStr.size()) {
+		while (i < lowerStr.size() && (lowerStr[i] == ' ' || lowerStr[i] == '\t' || lowerStr[i] == '\r' || lowerStr[i] == '\n')) {
+			++i;
+		}
+		if (i >= lowerStr.size()) break;
+		size_t start = i;
+		while (i < lowerStr.size() && lowerStr[i] != ' ' && lowerStr[i] != '\t' && lowerStr[i] != '\r' && lowerStr[i] != '\n') {
+			++i;
+		}
+		tokens.push_back(lowerStr.substr(start, i - start));
+	}
 }
 
 // Extract outbound transaction ID handling possible schema typo variations
@@ -2591,8 +2655,10 @@ int search_single_product(Database* db, const string& keyword, bool& isSoldOut) 
 		return safeGetInt(r, "product_id");
 	}
 
-	// 2. Case-insensitive / Substring fallback in a single linear pass
+	// 2. Case-insensitive (UTF-8, diacritic-sensitive) / Multi-token fallback in a single linear pass
 	string lowerKey = toLowerStr(keyword);
+	Vector<string> tokens;
+	splitWhitespaceTokens(lowerKey, tokens);
 	int substrPid = -1;
 	bool substrSoldOut = false;
 
@@ -2614,10 +2680,23 @@ int search_single_product(Database* db, const string& keyword, bool& isSoldOut) 
 			return safeGetInt(r, "product_id");
 		}
 
-		// First substring match
-		if (substrPid == -1 && (lpCode.find(lowerKey) != string::npos || lpName.find(lowerKey) != string::npos)) {
-			substrPid = safeGetInt(r, "product_id");
-			substrSoldOut = !sold;
+		// First multi-token AND match across product_name, product_code, sku, barcode
+		if (substrPid == -1 && !tokens.empty()) {
+			bool allMatch = true;
+			for (size_t t = 0; t < tokens.size(); ++t) {
+				const string& tok = tokens[t];
+				if (lpName.find(tok) == string::npos &&
+					lpCode.find(tok) == string::npos &&
+					lSku.find(tok) == string::npos &&
+					lBarcode.find(tok) == string::npos) {
+					allMatch = false;
+					break;
+				}
+			}
+			if (allMatch) {
+				substrPid = safeGetInt(r, "product_id");
+				substrSoldOut = !sold;
+			}
 		}
 	}
 
@@ -3194,22 +3273,6 @@ static string toUpperStr(const string& s) {
 		}
 	}
 	return out;
-}
-
-static void splitWhitespaceTokens(const string& lowerStr, Vector<string>& tokens) {
-	tokens.clear();
-	size_t i = 0;
-	while (i < lowerStr.size()) {
-		while (i < lowerStr.size() && (lowerStr[i] == ' ' || lowerStr[i] == '\t' || lowerStr[i] == '\r' || lowerStr[i] == '\n')) {
-			++i;
-		}
-		if (i >= lowerStr.size()) break;
-		size_t start = i;
-		while (i < lowerStr.size() && lowerStr[i] != ' ' && lowerStr[i] != '\t' && lowerStr[i] != '\r' && lowerStr[i] != '\n') {
-			++i;
-		}
-		tokens.push_back(lowerStr.substr(start, i - start));
-	}
 }
 
 bool search_products_for_picker(

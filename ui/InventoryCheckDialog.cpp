@@ -17,6 +17,7 @@
 #include <QSignalBlocker>
 #include "ui/TableClipboardHelper.h"
 #include "ui/UiLocalization.h"
+#include "ui/SearchMatchHelper.h"
 #include <cstdint>
 #include <map>
 #include <tuple>
@@ -347,16 +348,9 @@ void InventoryCheckCreateDialog::setupUI()
     connect(createBtn, &QPushButton::clicked, this, &InventoryCheckCreateDialog::onCreateCheck);
 
     connect(searchEdit, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < productTable->rowCount(); ++r) {
-            bool match = q.isEmpty();
-            if (!match) {
-                QString code = productTable->item(r, 1) ? productTable->item(r, 1)->text().toLower() : "";
-                QString name = productTable->item(r, 2) ? productTable->item(r, 2)->text().toLower() : "";
-                QString cat = productTable->item(r, 3) ? productTable->item(r, 3)->text().toLower() : "";
-                if (code.contains(q) || name.contains(q) || cat.contains(q)) match = true;
-            }
-            productTable->setRowHidden(r, !match);
+            productTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(productTable, r, tokens, {1, 2, 3}));
         }
     });
 }
@@ -727,15 +721,9 @@ void InventoryCheckReconciliationDialog::setupUI()
     matrixSearchEdit->setMinimumWidth(260);
     matrixSearchEdit->setMaximumWidth(360);
     connect(matrixSearchEdit, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < matrixTable->rowCount(); ++r) {
-            if (q.isEmpty()) {
-                matrixTable->setRowHidden(r, false);
-            } else {
-                QString code = matrixTable->item(r, 1) ? matrixTable->item(r, 1)->text().toLower() : "";
-                QString name = matrixTable->item(r, 2) ? matrixTable->item(r, 2)->text().toLower() : "";
-                matrixTable->setRowHidden(r, !code.contains(q) && !name.contains(q));
-            }
+            matrixTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(matrixTable, r, tokens, {1, 2}));
         }
     });
     searchRow->addWidget(matrixSearchEdit);
@@ -795,16 +783,9 @@ void InventoryCheckReconciliationDialog::setupUI()
     b1SearchEdit->setMinimumWidth(260);
     b1SearchEdit->setMaximumWidth(360);
     connect(b1SearchEdit, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < missingUnitTable->rowCount(); ++r) {
-            if (q.isEmpty()) {
-                missingUnitTable->setRowHidden(r, false);
-            } else {
-                QString sn = missingUnitTable->item(r, 2) ? missingUnitTable->item(r, 2)->text().toLower() : "";
-                QString pCode = missingUnitTable->item(r, 3) ? missingUnitTable->item(r, 3)->text().toLower() : "";
-                QString pName = missingUnitTable->item(r, 4) ? missingUnitTable->item(r, 4)->text().toLower() : "";
-                missingUnitTable->setRowHidden(r, !sn.contains(q) && !pCode.contains(q) && !pName.contains(q));
-            }
+            missingUnitTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(missingUnitTable, r, tokens, {2, 3, 4}));
         }
     });
     b1ToolBar->addWidget(b1SearchEdit);
@@ -859,16 +840,9 @@ void InventoryCheckReconciliationDialog::setupUI()
     b2SearchEdit->setMinimumWidth(260);
     b2SearchEdit->setMaximumWidth(360);
     connect(b2SearchEdit, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < surplusDetailTable->rowCount(); ++r) {
-            if (q.isEmpty()) {
-                surplusDetailTable->setRowHidden(r, false);
-            } else {
-                QString sn = surplusDetailTable->item(r, 2) ? surplusDetailTable->item(r, 2)->text().toLower() : "";
-                QString pCode = surplusDetailTable->item(r, 3) ? surplusDetailTable->item(r, 3)->text().toLower() : "";
-                QString pName = surplusDetailTable->item(r, 4) ? surplusDetailTable->item(r, 4)->text().toLower() : "";
-                surplusDetailTable->setRowHidden(r, !sn.contains(q) && !pCode.contains(q) && !pName.contains(q));
-            }
+            surplusDetailTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(surplusDetailTable, r, tokens, {2, 3, 4}));
         }
     });
     b2ToolBar->addWidget(b2SearchEdit);
@@ -923,16 +897,9 @@ void InventoryCheckReconciliationDialog::setupUI()
     b3SearchEdit->setMinimumWidth(260);
     b3SearchEdit->setMaximumWidth(360);
     connect(b3SearchEdit, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < movementDetailTable->rowCount(); ++r) {
-            if (q.isEmpty()) {
-                movementDetailTable->setRowHidden(r, false);
-            } else {
-                QString sn = movementDetailTable->item(r, 2) ? movementDetailTable->item(r, 2)->text().toLower() : "";
-                QString pCode = movementDetailTable->item(r, 3) ? movementDetailTable->item(r, 3)->text().toLower() : "";
-                QString pName = movementDetailTable->item(r, 4) ? movementDetailTable->item(r, 4)->text().toLower() : "";
-                movementDetailTable->setRowHidden(r, !sn.contains(q) && !pCode.contains(q) && !pName.contains(q));
-            }
+            movementDetailTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(movementDetailTable, r, tokens, {2, 3, 4}));
         }
     });
     b3ToolBar->addWidget(b3SearchEdit);
@@ -1744,15 +1711,9 @@ void InventoryCheckDetailDialog::setupUI()
     quantitySearchEdit->setMinimumWidth(260);
     quantitySearchEdit->setMaximumWidth(380);
     connect(quantitySearchEdit, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < quantityTable->rowCount(); ++r) {
-            if (q.isEmpty()) {
-                quantityTable->setRowHidden(r, false);
-            } else {
-                QString code = quantityTable->item(r, 1) ? quantityTable->item(r, 1)->text().toLower() : "";
-                QString name = quantityTable->item(r, 2) ? quantityTable->item(r, 2)->text().toLower() : "";
-                quantityTable->setRowHidden(r, !code.contains(q) && !name.contains(q));
-            }
+            quantityTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(quantityTable, r, tokens, {1, 2}));
         }
     });
     masterToolbar->addWidget(quantitySearchEdit);
@@ -2342,11 +2303,9 @@ bool InventoryCheckDetailDialog::unitMatchesCurrentFilter(const StagedCheckUnit&
 {
     if (currentFilterProductId > 0 && u.productId != currentFilterProductId) return false;
 
-    QString search = unitSearchEdit ? unitSearchEdit->text().trimmed().toLower() : "";
-    if (!search.isEmpty()) {
-        if (!u.serial.toLower().contains(search) &&
-            !u.productName.toLower().contains(search) &&
-            !u.productCode.toLower().contains(search)) {
+    const QStringList tokens = SearchMatch::tokenize(unitSearchEdit ? unitSearchEdit->text() : QString());
+    if (!tokens.isEmpty()) {
+        if (!SearchMatch::matchesTokens(tokens, {u.serial, u.productName, u.productCode})) {
             return false;
         }
     }
@@ -4256,7 +4215,7 @@ void InventoryCheckSimulationDialog::filterTable()
 
     int selPid = productFilterCombo ? productFilterCombo->currentData().toInt() : 0;
     QString stF = statusFilterCombo ? statusFilterCombo->currentData().toString() : "ALL";
-    QString q = searchEdit ? searchEdit->text().trimmed().toLower() : "";
+    const QStringList tokens = SearchMatch::tokenize(searchEdit ? searchEdit->text() : QString());
 
     std::vector<const SimCandidateItem*> visible;
     visible.reserve(candidateList.size());
@@ -4269,12 +4228,8 @@ void InventoryCheckSimulationDialog::filterTable()
             if (itm.currentStatus != stF) continue;
         }
 
-        if (!q.isEmpty()) {
-            if (!itm.serial.toLower().contains(q) &&
-                !itm.productCode.toLower().contains(q) &&
-                !itm.productName.toLower().contains(q)) {
-                continue;
-            }
+        if (!SearchMatch::matchesTokens(tokens, {itm.serial, itm.productCode, itm.productName})) {
+            continue;
         }
 
         visible.push_back(&itm);
@@ -4647,15 +4602,9 @@ void InventoryCheckInspectDialog::setupUI()
     matrixSearchEdit->setMinimumWidth(260);
     matrixSearchEdit->setMaximumWidth(360);
     connect(matrixSearchEdit, &QLineEdit::textChanged, [this](const QString& text) {
-        QString q = text.trimmed().toLower();
+        const QStringList tokens = SearchMatch::tokenize(text);
         for (int r = 0; r < matrixTable->rowCount(); ++r) {
-            if (q.isEmpty()) {
-                matrixTable->setRowHidden(r, false);
-            } else {
-                QString code = matrixTable->item(r, 0) ? matrixTable->item(r, 0)->text().toLower() : "";
-                QString name = matrixTable->item(r, 1) ? matrixTable->item(r, 1)->text().toLower() : "";
-                matrixTable->setRowHidden(r, !code.contains(q) && !name.contains(q));
-            }
+            matrixTable->setRowHidden(r, !SearchMatch::rowMatchesColumns(matrixTable, r, tokens, {0, 1}));
         }
     });
     matrixFilterBar->addWidget(matrixSearchEdit);

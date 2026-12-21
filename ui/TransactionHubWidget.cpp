@@ -2,6 +2,7 @@
 #include "schema/UserQuery.h"
 #include "schema/UserUpdate.h"
 #include "ui/TableClipboardHelper.h"
+#include "ui/SearchMatchHelper.h"
 #include "ui/OrderDialog.h"
 #include "ui/InventoryCheckDialog.h"
 #include "ui/UiLocalization.h"
@@ -1242,25 +1243,14 @@ void TransactionHubWidget::renderMasterRows()
 
 void TransactionHubWidget::filterMasterRows(const QString& query)
 {
-    QString q = query.trimmed().toLower();
+    const QStringList tokens = SearchMatch::tokenize(query);
     int visibleCount = 0;
     for (int r = 0; r < masterTable->rowCount(); ++r) {
-        bool match = false;
-        if (q.isEmpty()) {
-            match = true;
-        } else {
-            for (int c = 0; c < masterTable->columnCount(); ++c) {
-                QTableWidgetItem* item = masterTable->item(r, c);
-                if (item && item->text().toLower().contains(q)) {
-                    match = true;
-                    break;
-                }
-            }
-        }
+        bool match = SearchMatch::rowMatchesAllColumns(masterTable, r, tokens);
         masterTable->setRowHidden(r, !match);
         if (match) visibleCount++;
     }
-    if (!q.isEmpty()) {
+    if (!tokens.isEmpty()) {
         countLabel->setText(QString("Hiển thị %1 / %2 đơn hàng khớp từ khóa").arg(visibleCount).arg(masterTable->rowCount()));
     } else {
         countLabel->setText(QString("Tổng cộng: %1 đơn hàng").arg(masterTable->rowCount()));

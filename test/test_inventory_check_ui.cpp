@@ -35,6 +35,7 @@
 #include "ui/AdjustmentMovementDialog.h"
 #include "ui/InventoryCheckDialog.h"
 #include "ui/OrderDialog.h"
+#include "ui/SearchMatchHelper.h"
 #include "ui/TableClipboardHelper.h"
 #include "ui/UiLocalization.h"
 
@@ -749,6 +750,121 @@ int main(int argc, char* argv[]) {
         }
     }
     std::cout << "  [OK] 12g. is_sold UI localization & query filters verified.\n";
+
+    // 12h. Unified Multi-token AND + UTF-8 Case-insensitive Diacritic-sensitive Search
+    {
+        // UI SearchMatch helper checks
+        assert(SearchMatch::matchesTokens(
+            SearchMatch::tokenize("intel 14900"),
+            {"INTEL-CPU-0001", "Intel Core i9-14900K"}));
+        assert(SearchMatch::matchesTokens(
+            SearchMatch::tokenize("14900 intel"),
+            {"INTEL-CPU-0001", "Intel Core i9-14900K"}));
+        assert(SearchMatch::matchesTokens(
+            SearchMatch::tokenize("asus 0008"),
+            {"ASUS-COOL-0008-0005", "ASUS ROG RYUJIN"}));
+        assert(!SearchMatch::matchesTokens(
+            SearchMatch::tokenize("intel ryzen"),
+            {"INTEL-CPU-0001", "Intel Core i9-14900K"}));
+
+        // Vietnamese UTF-8 case-insensitive WITH diacritics
+        assert(SearchMatch::matchesTokens(
+            SearchMatch::tokenize(QString::fromUtf8("ĐỒNG BỘ")),
+            {QString::fromUtf8("Bộ nguồn đồng bộ")}));
+        assert(SearchMatch::matchesTokens(
+            SearchMatch::tokenize(QString::fromUtf8("ẢNH ƯNG")),
+            {QString::fromUtf8("ảnh ưng ý")}));
+        // Diacritic-sensitive (unaccented query must NOT match accented text)
+        assert(!SearchMatch::matchesTokens(
+            SearchMatch::tokenize(QString::fromUtf8("nguon")),
+            {QString::fromUtf8("Nguồn máy tính")}));
+        assert(!SearchMatch::matchesTokens(
+            SearchMatch::tokenize(QString::fromUtf8("đong")),
+            {QString::fromUtf8("đồng bộ")}));
+
+        // Multi-column table row matching (cross-column tokens)
+        QTableWidget tbl(2, 3);
+        tbl.setItem(0, 0, new QTableWidgetItem("ASUS-COOL-0008-0005"));
+        tbl.setItem(0, 1, new QTableWidgetItem(QString::fromUtf8("Tản nhiệt Đồng")));
+        tbl.setItem(0, 2, new QTableWidgetItem(QString::fromUtf8("Đang kinh doanh")));
+        tbl.setItem(1, 0, new QTableWidgetItem("INTEL-CPU-0001-0001"));
+        tbl.setItem(1, 1, new QTableWidgetItem("Intel Core i9-14900K"));
+        tbl.setItem(1, 2, new QTableWidgetItem(QString::fromUtf8("Ngừng kinh doanh")));
+
+        assert(SearchMatch::rowMatchesAllColumns(&tbl, 0, SearchMatch::tokenize(QString::fromUtf8("đang kinh doanh ĐỒNG"))));
+        assert(SearchMatch::rowMatchesAllColumns(&tbl, 0, SearchMatch::tokenize(QString::fromUtf8("asus đồng"))));
+        assert(!SearchMatch::rowMatchesAllColumns(&tbl, 0, SearchMatch::tokenize(QString::fromUtf8("asus dong"))));
+        assert(SearchMatch::rowMatchesAllColumns(&tbl, 1, SearchMatch::tokenize(QString::fromUtf8("14900 ngừng"))));
+        assert(!SearchMatch::rowMatchesAllColumns(&tbl, 1, SearchMatch::tokenize(QString::fromUtf8("14900 đang"))));
+
+        // Core UserQuery checks inside a rolled-back transaction (no CSV/DB side effects)
+        std::string anyBrand, anyCat;
+        if (const Table* bt = db.getTable("brand")) {
+            for (const auto& br : bt->view()) {
+                if (br.has("brand") && std::holds_alternative<std::string>(br.get("brand"))) {
+                    anyBrand = std::get<std::string>(br.get("brand"));
+                    break;
+                }
+            }
+        }
+        if (const Table* ct = db.getTable("category")) {
+            for (const auto& cr : ct->view()) {
+                if (cr.has("category_name") && std::holds_alternative<std::string>(cr.get("category_name"))) {
+                    anyCat = std::get<std::string>(cr.get("category_name"));
+                    break;
+                }
+            }
+        }
+        assert(!anyBrand.empty() && !anyCat.empty());
+
+        assert(db.beginTransaction());
+        Record tmpProd;
+        tmpProd.set("product_name", std::string("Tản nhiệt Đồng Ống Ưng Ảo"));
+        tmpProd.set("product_code", std::string("TEST-UTF8-0001-0001"));
+        tmpProd.set("barcode", std::string("9999999999991"));
+        tmpProd.set("sku", std::string("SKU-TEST-UTF8-01"));
+        tmpProd.set("brand", anyBrand);
+        tmpProd.set("category", anyCat);
+        tmpProd.set("available_quantity", 0);
+        tmpProd.set("warranty_quantity", 0);
+        tmpProd.set("scrapped_quantity", 0);
+        tmpProd.set("is_sold", true);
+        assert(db.insert("product", tmpProd));
+
+        auto containsCode = [](const Vector<Record>& list, const std::string& code) -> bool {
+            for (size_t i = 0; i < list.size(); ++i) {
+                if (list[i].has("product_code") && std::holds_alternative<std::string>(list[i].get("product_code")) &&
+                    std::get<std::string>(list[i].get("product_code")) == code) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        Vector<Record> foundPicker;
+        bool exactHit = false;
+        assert(user_query::search_products_for_picker(&db, "ĐỒNG ỐNG", "", "", true, {}, foundPicker, exactHit));
+        assert(!exactHit && containsCode(foundPicker, "TEST-UTF8-0001-0001"));
+
+        assert(user_query::search_products_for_picker(&db, "ƯNG ẢO", "", "", true, {}, foundPicker, exactHit));
+        assert(!exactHit && containsCode(foundPicker, "TEST-UTF8-0001-0001"));
+
+        // Reversed non-contiguous tokens across code + name
+        assert(user_query::search_products_for_picker(&db, "0001-0001 tản", "", "", true, {}, foundPicker, exactHit));
+        assert(containsCode(foundPicker, "TEST-UTF8-0001-0001"));
+
+        // Diacritic-sensitive: unaccented must NOT match
+        user_query::search_products_for_picker(&db, "dong ong", "", "", true, {}, foundPicker, exactHit);
+        assert(!containsCode(foundPicker, "TEST-UTF8-0001-0001"));
+
+        // search_single_product also obeys multi-token UTF-8 diacritic-sensitive rules
+        bool soldOut = false;
+        assert(user_query::search_single_product(&db, "ĐỒNG ƯNG", soldOut) > 0);
+        assert(user_query::search_single_product(&db, "dong ung", soldOut) == -1);
+
+        assert(db.rollback());
+    }
+    std::cout << "  [OK] 12h. Unified multi-token AND + UTF-8 diacritic-sensitive search verified.\n";
 
     // ========================================================================
     // 13. Strict Frozen Stock, Post-Check Cycles (Buckets 1-3) & Adj Save/Finalize/Cancel UI

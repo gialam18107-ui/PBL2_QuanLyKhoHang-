@@ -10,6 +10,7 @@
 #include <QDate>
 #include "ui/TableClipboardHelper.h"
 #include "ui/UiLocalization.h"
+#include "ui/SearchMatchHelper.h"
 
 QueryTableWidget::QueryTableWidget(const QString& title, const QString& description, QWidget* parent)
     : QWidget(parent), titleText(title), descText(description),
@@ -959,23 +960,14 @@ void QueryTableWidget::enableBottomDetailPanel(
 
 void QueryTableWidget::filterRows(const QString& query)
 {
-    QString q = query.trimmed().toLower();
+    const QStringList tokens = SearchMatch::tokenize(query);
     int total = tableWidget->rowCount();
     int visibleCount = 0;
 
     tableWidget->setUpdatesEnabled(false);
 
     for (int r = 0; r < total; ++r) {
-        bool match = q.isEmpty();
-        if (!match) {
-            for (int c = 0; c < tableWidget->columnCount(); ++c) {
-                QTableWidgetItem* item = tableWidget->item(r, c);
-                if (item && item->text().toLower().contains(q)) {
-                    match = true;
-                    break;
-                }
-            }
-        }
+        bool match = SearchMatch::rowMatchesAllColumns(tableWidget, r, tokens);
         if (tableWidget->isRowHidden(r) == match) {
             tableWidget->setRowHidden(r, !match);
         }
@@ -984,7 +976,7 @@ void QueryTableWidget::filterRows(const QString& query)
 
     tableWidget->setUpdatesEnabled(true);
 
-    if (q.isEmpty()) {
+    if (tokens.isEmpty()) {
         countLabel->setText(QString("Tổng cộng: %1 bản ghi").arg(total));
     } else {
         countLabel->setText(QString("Tìm thấy: %1 / %2 bản ghi").arg(visibleCount).arg(total));
