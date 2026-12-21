@@ -598,7 +598,9 @@ private:
     void onSaveChanges();
 
     void setupProductEntryTab();
-    void onInboundProductComboChanged(int index);
+    void filterInboundProductTable();
+    void onInboundProductSelected(int productId);
+    int findBatchItemIndexByProductId(int productId) const;
     void onRecordInboundSerial();
     void onBatchPasteSerials();
 
@@ -625,7 +627,11 @@ private:
     QWidget* tabProductEntry = nullptr;
 
     // Inbound Product Entry Tab controls
-    QComboBox* inboundProductCombo = nullptr;
+    QLineEdit* inboundProductSearchInput = nullptr;
+    QCheckBox* inboundOnlyRemainingCheck = nullptr;
+    QTableWidget* inboundProductTable = nullptr;
+    QLabel* selectedProdTitleLabel = nullptr;
+    int selectedInboundProductId = 0;
     QComboBox* inboundTargetStatusCombo = nullptr;
     QFrame* prodProgressCard = nullptr;
     QLabel* prodTargetQtyLabel = nullptr;

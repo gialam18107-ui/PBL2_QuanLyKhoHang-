@@ -4814,162 +4814,145 @@ void UnitEntryDialog::setupProductEntryTab()
     tabProductEntry = new QWidget(mainTabWidget);
     auto* mainLayout = new QVBoxLayout(tabProductEntry);
     mainLayout->setContentsMargins(6, 8, 6, 4);
-    mainLayout->setSpacing(8);
+    mainLayout->setSpacing(6);
 
-    // 1. Selector Group
-    auto* selectGroup = new QGroupBox("1. Chọn mặt hàng đang nhập hàng về kho", tabProductEntry);
-    auto* selectLayout = new QHBoxLayout(selectGroup);
-    selectLayout->setContentsMargins(10, 6, 10, 6);
-    selectLayout->setSpacing(10);
+    auto* splitter = new QSplitter(Qt::Horizontal, tabProductEntry);
+    splitter->setChildrenCollapsible(false);
 
-    auto* prodLbl = new QLabel("Sản phẩm (*):", selectGroup);
-    prodLbl->setStyleSheet("font-weight: 600; font-size: 13px; color: #1e293b;");
-    selectLayout->addWidget(prodLbl);
+    // ========================================================
+    // LEFT PANE: Searchable product list in this delivery batch
+    // ========================================================
+    auto* leftPane = new QWidget(splitter);
+    auto* leftLayout = new QVBoxLayout(leftPane);
+    leftLayout->setContentsMargins(0, 0, 6, 0);
+    leftLayout->setSpacing(6);
 
-    inboundProductCombo = new QComboBox(selectGroup);
-    inboundProductCombo->setMinimumHeight(34);
-    inboundProductCombo->setMaxVisibleItems(5);
-    if (inboundProductCombo->view()) {
-        inboundProductCombo->view()->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    }
-    inboundProductCombo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    inboundProductCombo->setStyleSheet(
-        "QComboBox { combobox-popup: 0; font-size: 13px; font-weight: 600; padding: 4px 12px; color: #0f172a; background-color: #ffffff; border: 1.5px solid #94a3b8; border-radius: 6px; }"
-        "QComboBox:focus { border: 1.5px solid #2563eb; }"
-        "QComboBox:disabled { color: #64748b; background-color: #f1f5f9; }"
-        "QComboBox QAbstractItemView { background-color: #ffffff; color: #0f172a; selection-background-color: #2563eb; selection-color: #ffffff; border: 1px solid #cbd5e1; outline: 0px; }"
-        "QComboBox QAbstractItemView::item { padding: 6px 10px; min-height: 24px; color: #0f172a; background-color: #ffffff; }"
-        "QComboBox QAbstractItemView::item:hover { background-color: #eff6ff; color: #1d4ed8; }"
-        "QComboBox QAbstractItemView::item:selected { background-color: #2563eb; color: #ffffff; }"
+    auto* leftTitle = new QLabel("📦 <b>1. Sản phẩm trong đợt nhận</b>", leftPane);
+    leftTitle->setStyleSheet("font-size: 13px; color: #1e293b;");
+    leftLayout->addWidget(leftTitle);
+
+    auto* filterRow = new QHBoxLayout();
+    filterRow->setSpacing(8);
+
+    inboundProductSearchInput = new QLineEdit(leftPane);
+    inboundProductSearchInput->setObjectName("inboundProductSearch");
+    inboundProductSearchInput->setPlaceholderText("🔍 Tìm tên SP, Mã SP, Barcode...");
+    inboundProductSearchInput->setClearButtonEnabled(true);
+    inboundProductSearchInput->setMinimumWidth(250);
+    inboundProductSearchInput->setMinimumHeight(32);
+    inboundProductSearchInput->setStyleSheet(
+        "QLineEdit { font-size: 12.5px; padding: 4px 10px; border: 1.5px solid #94a3b8; border-radius: 5px; background: #ffffff; color: #0f172a; }"
+        "QLineEdit:focus { border: 1.5px solid #2563eb; }"
     );
-    connect(inboundProductCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &UnitEntryDialog::onInboundProductComboChanged);
-    selectLayout->addWidget(inboundProductCombo, 2);
+    filterRow->addWidget(inboundProductSearchInput, 1);
 
-    auto* stLbl = new QLabel("Trạng thái khi nhập (*):", selectGroup);
-    stLbl->setStyleSheet("font-weight: 600; font-size: 13px; color: #1e293b;");
-    selectLayout->addWidget(stLbl);
+    inboundOnlyRemainingCheck = new QCheckBox("Chỉ còn thiếu", leftPane);
+    inboundOnlyRemainingCheck->setStyleSheet("font-size: 12px; font-weight: 600; color: #334155;");
+    filterRow->addWidget(inboundOnlyRemainingCheck);
+    leftLayout->addLayout(filterRow);
 
-    inboundTargetStatusCombo = new QComboBox(selectGroup);
-    inboundTargetStatusCombo->setMinimumHeight(34);
-    inboundTargetStatusCombo->addItem("Khả dụng (Mới 100%)", "AVAILABLE");
-    inboundTargetStatusCombo->addItem("Đang bảo hành", "WARRANTY");
-    inboundTargetStatusCombo->addItem("Lỗi/hỏng", "SCRAPPED");
-    inboundTargetStatusCombo->setStyleSheet(
-        "QComboBox { font-size: 13px; font-weight: 600; padding: 4px 10px; color: #0f172a; background-color: #ffffff; border: 1.5px solid #94a3b8; border-radius: 6px; }"
-        "QComboBox:disabled { color: #64748b; background-color: #f1f5f9; }"
-        "QComboBox QAbstractItemView { background-color: #ffffff; color: #0f172a; selection-background-color: #2563eb; selection-color: #ffffff; border: 1px solid #cbd5e1; outline: 0px; }"
-        "QComboBox QAbstractItemView::item { padding: 6px 10px; min-height: 24px; color: #0f172a; background-color: #ffffff; }"
-        "QComboBox QAbstractItemView::item:hover { background-color: #eff6ff; color: #1d4ed8; }"
-        "QComboBox QAbstractItemView::item:selected { background-color: #2563eb; color: #ffffff; }"
+    inboundProductTable = new QTableWidget(leftPane);
+    inboundProductTable->setObjectName("inboundProductTable");
+    inboundProductTable->setColumnCount(5);
+    inboundProductTable->setHorizontalHeaderLabels({"Tên sản phẩm", "Mã SP", "SL", "Đã nhận", "Thiếu"});
+    inboundProductTable->setAlternatingRowColors(true);
+    inboundProductTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    inboundProductTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    inboundProductTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    inboundProductTable->verticalHeader()->setVisible(false);
+    inboundProductTable->verticalHeader()->setDefaultSectionSize(32);
+    inboundProductTable->horizontalHeader()->setHighlightSections(false);
+    inboundProductTable->horizontalHeader()->setStretchLastSection(false);
+    inboundProductTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    inboundProductTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Interactive);
+    inboundProductTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Interactive);
+    inboundProductTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Interactive);
+    inboundProductTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Interactive);
+    inboundProductTable->setColumnWidth(1, 185);
+    inboundProductTable->setColumnWidth(2, 55);
+    inboundProductTable->setColumnWidth(3, 76);
+    inboundProductTable->setColumnWidth(4, 64);
+    inboundProductTable->setStyleSheet(
+        "QTableWidget { background-color: #ffffff; alternate-background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 12.5px; color: #0f172a; }"
+        "QTableWidget::item { padding: 3px 6px; }"
+        "QTableWidget::item:selected { background-color: #dbeafe; color: #0f172a; }"
+        "QHeaderView::section { background-color: #f1f5f9; color: #334155; font-weight: 600; font-size: 12px; padding: 6px 6px; border: none; border-bottom: 1px solid #cbd5e1; }"
     );
-    if (transactionType == "WARRANTY_CHECKING" || transactionType == "WCK" ||
-        transactionType == "WARRANTY_REPLACEMENT" || transactionType == "WRP") {
-        inboundTargetStatusCombo->setCurrentIndex(1);
-    }
-    inboundTargetStatusCombo->setEnabled(!isLogisticsCompleted);
-    selectLayout->addWidget(inboundTargetStatusCombo, 1);
+    TableClipboardHelper::setupClipboardForTable(inboundProductTable);
+    leftLayout->addWidget(inboundProductTable, 1);
 
-    mainLayout->addWidget(selectGroup);
+    overallBatchProgressLabel = new QLabel("Tổng tiến độ toàn đợt nhận: Đã nhận 0 / 0 cái.", leftPane);
+    overallBatchProgressLabel->setWordWrap(true);
+    overallBatchProgressLabel->setStyleSheet("font-size: 11.5px; color: #475569; padding: 2px 2px;");
+    leftLayout->addWidget(overallBatchProgressLabel);
 
-    // Middle Row: Scan Group (LEFT) & Real-time Progress Card (RIGHT) side-by-side
-    auto* middleRow = new QHBoxLayout();
-    middleRow->setSpacing(10);
+    connect(inboundProductSearchInput, &QLineEdit::textChanged, this, [this](const QString&) {
+        filterInboundProductTable();
+    });
+    connect(inboundOnlyRemainingCheck, &QCheckBox::toggled, this, [this](bool) {
+        filterInboundProductTable();
+    });
+    connect(inboundProductSearchInput, &QLineEdit::returnPressed, this, [this]() {
+        filterInboundProductTable();
+        if (inboundProductTable) {
+            int curRow = inboundProductTable->currentRow();
+            if (curRow < 0 || inboundProductTable->isRowHidden(curRow)) {
+                for (int r = 0; r < inboundProductTable->rowCount(); ++r) {
+                    if (!inboundProductTable->isRowHidden(r)) {
+                        inboundProductTable->selectRow(r);
+                        break;
+                    }
+                }
+            }
+        }
+        if (inboundSerialInput && inboundSerialInput->isEnabled()) {
+            inboundSerialInput->setFocus();
+        }
+    });
+    connect(inboundProductTable, &QTableWidget::itemSelectionChanged, this, [this]() {
+        if (!inboundProductTable) return;
+        int row = inboundProductTable->currentRow();
+        if (row < 0) {
+            onInboundProductSelected(0);
+            return;
+        }
+        if (auto* it = inboundProductTable->item(row, 0)) {
+            onInboundProductSelected(it->data(Qt::UserRole).toInt());
+        }
+    });
 
-    // 2. Serial Input and Quick Actions (BÊN TRÁI)
-    auto* scanGroup = new QGroupBox("2. Quét hoặc nhập mã Serial cho sản phẩm", tabProductEntry);
-    auto* scanLayout = new QVBoxLayout(scanGroup);
-    scanLayout->setContentsMargins(10, 8, 10, 8);
-    scanLayout->setSpacing(6);
+    // ========================================================
+    // RIGHT PANE: Selected Product Progress, Serial Scan & Units
+    // ========================================================
+    auto* rightPane = new QWidget(splitter);
+    auto* rightLayout = new QVBoxLayout(rightPane);
+    rightLayout->setContentsMargins(6, 0, 0, 0);
+    rightLayout->setSpacing(8);
 
-    auto* scanHeaderRow = new QHBoxLayout();
-    auto* scanDescLbl = new QLabel("Nhập / quét mã barcode:", scanGroup);
-    scanDescLbl->setStyleSheet("font-size: 11px; color: #64748b; font-style: italic;");
-    scanHeaderRow->addWidget(scanDescLbl);
-    scanHeaderRow->addStretch();
-
-    openSimFromTab1Btn = new QPushButton("🧪", scanGroup);
-    openSimFromTab1Btn->setObjectName("simHelperBtn");
-    openSimFromTab1Btn->setFixedSize(28, 28);
-    openSimFromTab1Btn->setCursor(Qt::PointingHandCursor);
-    openSimFromTab1Btn->setFocusPolicy(Qt::NoFocus);
-    openSimFromTab1Btn->setToolTip("Công cụ giả lập máy quét barcode");
-    openSimFromTab1Btn->setStyleSheet(
-        "QPushButton { background-color: transparent; border: 1px solid transparent; border-radius: 5px; color: #94a3b8; font-size: 13px; padding: 0px; }"
-        "QPushButton:hover { background-color: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; }"
-        "QPushButton:pressed { background-color: #e2e8f0; }"
-        "QPushButton:disabled { color: #cbd5e1; }"
-    );
-    connect(openSimFromTab1Btn, &QPushButton::clicked, this, &UnitEntryDialog::onOpenSimulationToolsDialog);
-    scanHeaderRow->addWidget(openSimFromTab1Btn);
-    scanLayout->addLayout(scanHeaderRow);
-
-    auto* inputRow = new QHBoxLayout();
-    inputRow->setSpacing(6);
-
-    inboundSerialInput = new QLineEdit(scanGroup);
-    inboundSerialInput->setPlaceholderText("Quét mã Serial (SN-XXXXXXX) rồi nhấn Enter...");
-    inboundSerialInput->setClearButtonEnabled(true);
-    inboundSerialInput->setMinimumHeight(32);
-    inboundSerialInput->setStyleSheet("font-size: 12px; font-weight: 600; padding: 2px 8px; border: 1.5px solid #94a3b8; border-radius: 5px;");
-    inboundSerialInput->setEnabled(!isLogisticsCompleted);
-    connect(inboundSerialInput, &QLineEdit::returnPressed, this, &UnitEntryDialog::onRecordInboundSerial);
-    inputRow->addWidget(inboundSerialInput, 1);
-
-    recordInboundSerialBtn = new QPushButton("➕ Ghi nhận", scanGroup);
-    recordInboundSerialBtn->setCursor(Qt::PointingHandCursor);
-    recordInboundSerialBtn->setMinimumHeight(32);
-    recordInboundSerialBtn->setStyleSheet(
-        "QPushButton { background-color: #16a34a; border: none; border-radius: 5px; padding: 4px 14px; font-size: 12px; font-weight: 600; color: #ffffff; }"
-        "QPushButton:hover { background-color: #15803d; }"
-        "QPushButton:disabled { background-color: #94a3b8; }"
-    );
-    recordInboundSerialBtn->setEnabled(!isLogisticsCompleted);
-    connect(recordInboundSerialBtn, &QPushButton::clicked, this, &UnitEntryDialog::onRecordInboundSerial);
-    inputRow->addWidget(recordInboundSerialBtn);
-    scanLayout->addLayout(inputRow);
-
-    auto* subRow = new QHBoxLayout();
-    batchPasteSerialsBtn = new QPushButton("📋 Dán nhiều Serial...", scanGroup);
-    batchPasteSerialsBtn->setCursor(Qt::PointingHandCursor);
-    batchPasteSerialsBtn->setStyleSheet(
-        "QPushButton { background-color: #f8fafc; border: 1px solid #7c3aed; border-radius: 4px; padding: 3px 10px; font-size: 11px; font-weight: 600; color: #7c3aed; }"
-        "QPushButton:hover { background-color: #f5f3ff; }"
-        "QPushButton:disabled { background-color: #f1f5f9; color: #94a3b8; border-color: #cbd5e1; }"
-    );
-    batchPasteSerialsBtn->setEnabled(!isLogisticsCompleted);
-    connect(batchPasteSerialsBtn, &QPushButton::clicked, this, &UnitEntryDialog::onBatchPasteSerials);
-    subRow->addWidget(batchPasteSerialsBtn);
-
-    inboundFeedbackLabel = new QLabel("⚪ Sẵn sàng quét mã...", scanGroup);
-    inboundFeedbackLabel->setStyleSheet("font-size: 11px; color: #64748b; font-weight: 500;");
-    subRow->addWidget(inboundFeedbackLabel, 1);
-    scanLayout->addLayout(subRow);
-
-    middleRow->addWidget(scanGroup, 1);
-
-    // 3. Real-time Product Progress Card (BÊN PHẢI)
-    prodProgressCard = new QFrame(tabProductEntry);
+    // 1. Selected Product & Progress Card
+    prodProgressCard = new QFrame(rightPane);
     prodProgressCard->setObjectName("prodProgressCard");
     prodProgressCard->setStyleSheet(
         "QFrame#prodProgressCard {"
         "  background-color: #f8fafc;"
         "  border: 1.5px solid #cbd5e1;"
         "  border-radius: 8px;"
-        "  padding: 8px 12px;"
         "}"
+        "QFrame#prodProgressCard QLabel { border: none; background: transparent; }"
     );
     auto* cardLayout = new QVBoxLayout(prodProgressCard);
-    cardLayout->setContentsMargins(10, 6, 10, 6);
+    cardLayout->setContentsMargins(12, 8, 12, 8);
     cardLayout->setSpacing(6);
 
     auto* cardHeaderRow = new QHBoxLayout();
-    auto* cardTitle = new QLabel("📊 <b>Tiến độ nhận hàng của sản phẩm:</b>", prodProgressCard);
-    cardTitle->setStyleSheet("font-size: 12px; color: #1e293b;");
-    cardHeaderRow->addWidget(cardTitle);
-    cardHeaderRow->addStretch();
+    cardHeaderRow->setSpacing(8);
+    selectedProdTitleLabel = new QLabel("<b>Chọn một sản phẩm ở danh sách bên trái</b>", prodProgressCard);
+    selectedProdTitleLabel->setWordWrap(true);
+    selectedProdTitleLabel->setStyleSheet("font-size: 13.5px; color: #0f172a;");
+    cardHeaderRow->addWidget(selectedProdTitleLabel, 1);
 
     prodProgressBadge = new QLabel("ĐANG NHẬP HÀNG", prodProgressCard);
-    prodProgressBadge->setStyleSheet("background-color: #eff6ff; color: #2563eb; font-weight: bold; border-radius: 4px; padding: 2px 8px; font-size: 11px; border: 1px solid #bfdbfe;");
+    prodProgressBadge->setStyleSheet("background-color: #eff6ff; color: #2563eb; font-weight: bold; border-radius: 4px; padding: 3px 10px; font-size: 11px; border: 1px solid #bfdbfe;");
     cardHeaderRow->addWidget(prodProgressBadge);
     cardLayout->addLayout(cardHeaderRow);
 
@@ -4996,7 +4979,7 @@ void UnitEntryDialog::setupProductEntryTab()
     prodProgressBar->setValue(0);
     prodProgressBar->setTextVisible(true);
     prodProgressBar->setFormat("%p% (%v / %m cái)");
-    prodProgressBar->setMinimumHeight(18);
+    prodProgressBar->setMinimumHeight(20);
     prodProgressBar->setStyleSheet(
         "QProgressBar {"
         "  border: 1px solid #cbd5e1;"
@@ -5013,27 +4996,110 @@ void UnitEntryDialog::setupProductEntryTab()
         "}"
     );
     cardLayout->addWidget(prodProgressBar);
+    rightLayout->addWidget(prodProgressCard, 0);
 
-    overallBatchProgressLabel = new QLabel("Tổng tiến độ toàn đợt nhận: Đã nhận 0 / 0 cái.", prodProgressCard);
-    overallBatchProgressLabel->setStyleSheet("font-size: 11px; color: #64748b; font-style: italic;");
-    cardLayout->addWidget(overallBatchProgressLabel);
+    // 2. Serial Input & Target Status Box
+    auto* scanGroup = new QGroupBox("⚡ 2. Quét hoặc nhập mã Serial", rightPane);
+    auto* scanLayout = new QVBoxLayout(scanGroup);
+    scanLayout->setContentsMargins(10, 8, 10, 8);
+    scanLayout->setSpacing(8);
 
-    middleRow->addWidget(prodProgressCard, 1);
-    mainLayout->addLayout(middleRow);
+    auto* statusRow = new QHBoxLayout();
+    statusRow->setSpacing(8);
+    auto* stLbl = new QLabel("Trạng thái khi nhập (*):", scanGroup);
+    stLbl->setStyleSheet("font-weight: 600; font-size: 12.5px; color: #1e293b;");
+    statusRow->addWidget(stLbl);
 
-    // 4. Units Table for this selected product
+    inboundTargetStatusCombo = new QComboBox(scanGroup);
+    inboundTargetStatusCombo->setMinimumWidth(195);
+    inboundTargetStatusCombo->setMinimumHeight(32);
+    inboundTargetStatusCombo->addItem("Khả dụng (Mới 100%)", "AVAILABLE");
+    inboundTargetStatusCombo->addItem("Đang bảo hành", "WARRANTY");
+    inboundTargetStatusCombo->addItem("Lỗi/hỏng", "SCRAPPED");
+    inboundTargetStatusCombo->setStyleSheet(
+        "QComboBox { font-size: 12.5px; font-weight: 600; padding: 3px 10px; color: #0f172a; background-color: #ffffff; border: 1.5px solid #94a3b8; border-radius: 5px; }"
+        "QComboBox:disabled { color: #64748b; background-color: #f1f5f9; }"
+    );
+    if (transactionType == "WARRANTY_CHECKING" || transactionType == "WCK" ||
+        transactionType == "WARRANTY_REPLACEMENT" || transactionType == "WRP") {
+        inboundTargetStatusCombo->setCurrentIndex(1);
+    }
+    inboundTargetStatusCombo->setEnabled(!isLogisticsCompleted);
+    statusRow->addWidget(inboundTargetStatusCombo);
+    statusRow->addStretch(1);
+
+    openSimFromTab1Btn = new QPushButton("🧪", scanGroup);
+    openSimFromTab1Btn->setObjectName("simHelperBtn");
+    openSimFromTab1Btn->setFixedSize(28, 28);
+    openSimFromTab1Btn->setCursor(Qt::PointingHandCursor);
+    openSimFromTab1Btn->setFocusPolicy(Qt::NoFocus);
+    openSimFromTab1Btn->setToolTip("Công cụ giả lập máy quét barcode");
+    openSimFromTab1Btn->setStyleSheet(
+        "QPushButton { background-color: transparent; border: 1px solid transparent; border-radius: 5px; color: #94a3b8; font-size: 13px; padding: 0px; }"
+        "QPushButton:hover { background-color: #f1f5f9; border: 1px solid #cbd5e1; color: #475569; }"
+        "QPushButton:pressed { background-color: #e2e8f0; }"
+        "QPushButton:disabled { color: #cbd5e1; }"
+    );
+    connect(openSimFromTab1Btn, &QPushButton::clicked, this, &UnitEntryDialog::onOpenSimulationToolsDialog);
+    statusRow->addWidget(openSimFromTab1Btn);
+    scanLayout->addLayout(statusRow);
+
+    auto* inputRow = new QHBoxLayout();
+    inputRow->setSpacing(6);
+
+    inboundSerialInput = new QLineEdit(scanGroup);
+    inboundSerialInput->setPlaceholderText("Quét mã Serial (SN-XXXXXXX) rồi nhấn Enter...");
+    inboundSerialInput->setClearButtonEnabled(true);
+    inboundSerialInput->setMinimumHeight(34);
+    inboundSerialInput->setStyleSheet("font-size: 12.5px; font-weight: 600; padding: 3px 10px; border: 1.5px solid #94a3b8; border-radius: 5px;");
+    inboundSerialInput->setEnabled(!isLogisticsCompleted);
+    connect(inboundSerialInput, &QLineEdit::returnPressed, this, &UnitEntryDialog::onRecordInboundSerial);
+    inputRow->addWidget(inboundSerialInput, 1);
+
+    recordInboundSerialBtn = new QPushButton("➕ Ghi nhận", scanGroup);
+    recordInboundSerialBtn->setCursor(Qt::PointingHandCursor);
+    recordInboundSerialBtn->setMinimumHeight(34);
+    recordInboundSerialBtn->setStyleSheet(
+        "QPushButton { background-color: #16a34a; border: none; border-radius: 5px; padding: 4px 16px; font-size: 12.5px; font-weight: 600; color: #ffffff; }"
+        "QPushButton:hover { background-color: #15803d; }"
+        "QPushButton:disabled { background-color: #94a3b8; }"
+    );
+    recordInboundSerialBtn->setEnabled(!isLogisticsCompleted);
+    connect(recordInboundSerialBtn, &QPushButton::clicked, this, &UnitEntryDialog::onRecordInboundSerial);
+    inputRow->addWidget(recordInboundSerialBtn);
+
+    batchPasteSerialsBtn = new QPushButton("📋 Dán nhiều...", scanGroup);
+    batchPasteSerialsBtn->setCursor(Qt::PointingHandCursor);
+    batchPasteSerialsBtn->setMinimumHeight(34);
+    batchPasteSerialsBtn->setStyleSheet(
+        "QPushButton { background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 5px; padding: 4px 12px; font-size: 12px; font-weight: 600; color: #334155; }"
+        "QPushButton:hover { background-color: #e2e8f0; }"
+        "QPushButton:disabled { background-color: #f1f5f9; color: #94a3b8; border-color: #cbd5e1; }"
+    );
+    batchPasteSerialsBtn->setEnabled(!isLogisticsCompleted);
+    connect(batchPasteSerialsBtn, &QPushButton::clicked, this, &UnitEntryDialog::onBatchPasteSerials);
+    inputRow->addWidget(batchPasteSerialsBtn);
+    scanLayout->addLayout(inputRow);
+
+    inboundFeedbackLabel = new QLabel("⚪ Sẵn sàng quét mã...", scanGroup);
+    inboundFeedbackLabel->setWordWrap(true);
+    inboundFeedbackLabel->setStyleSheet("font-size: 11.5px; color: #64748b; font-weight: 500;");
+    scanLayout->addWidget(inboundFeedbackLabel);
+    rightLayout->addWidget(scanGroup, 0);
+
+    // 3. Units Table for this selected product
     auto* tableHeaderRow = new QHBoxLayout();
-    auto* tblTitle = new QLabel("📋 <b>Danh sách linh kiện đã nhận của sản phẩm này trong đợt:</b>", tabProductEntry);
+    auto* tblTitle = new QLabel("📋 <b>Danh sách linh kiện đã nhận của sản phẩm này:</b>", rightPane);
     tblTitle->setStyleSheet("font-size: 13px; color: #1e293b;");
     tableHeaderRow->addWidget(tblTitle);
     tableHeaderRow->addStretch();
 
-    prodUnitsCountLabel = new QLabel("(0 cái)", tabProductEntry);
+    prodUnitsCountLabel = new QLabel("(0 cái)", rightPane);
     prodUnitsCountLabel->setStyleSheet("font-size: 12px; color: #64748b; font-weight: 600;");
     tableHeaderRow->addWidget(prodUnitsCountLabel);
-    mainLayout->addLayout(tableHeaderRow);
+    rightLayout->addLayout(tableHeaderRow);
 
-    prodUnitsTable = new QTableWidget(tabProductEntry);
+    prodUnitsTable = new QTableWidget(rightPane);
     prodUnitsTable->setColumnCount(6);
     prodUnitsTable->setHorizontalHeaderLabels({"STT", "Số Serial (SN)", "Trạng thái", "Thời gian ghi nhận", "Phân loại", "Thao tác"});
     prodUnitsTable->setAlternatingRowColors(true);
@@ -5050,7 +5116,14 @@ void UnitEntryDialog::setupProductEntryTab()
         "QHeaderView::section { background-color: #f1f5f9; color: #334155; font-weight: 600; padding: 6px 8px; border: none; border-bottom: 1px solid #cbd5e1; }"
     );
     TableClipboardHelper::setupClipboardForTable(prodUnitsTable);
-    mainLayout->addWidget(prodUnitsTable, 1);
+    rightLayout->addWidget(prodUnitsTable, 1);
+
+    splitter->addWidget(leftPane);
+    splitter->addWidget(rightPane);
+    splitter->setStretchFactor(0, 44);
+    splitter->setStretchFactor(1, 56);
+    splitter->setSizes({640, 820});
+    mainLayout->addWidget(splitter, 1);
 
     connect(prodUnitsTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
         if (isLogisticsCompleted || row < 0 || row >= prodUnitsTable->rowCount()) return;
@@ -5096,59 +5169,162 @@ void UnitEntryDialog::setupProductEntryTab()
     });
 }
 
+int UnitEntryDialog::findBatchItemIndexByProductId(int productId) const
+{
+    if (productId <= 0) return -1;
+    for (size_t i = 0; i < batchItems.size(); ++i) {
+        if (batchItems[i].productId == productId) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void UnitEntryDialog::filterInboundProductTable()
+{
+    if (!inboundProductTable) return;
+
+    const QString kw = inboundProductSearchInput ? inboundProductSearchInput->text().trimmed() : QString();
+    const bool onlyRem = inboundOnlyRemainingCheck && inboundOnlyRemainingCheck->isChecked();
+
+    std::unordered_set<int> matchedPids;
+    bool useSearchFilter = !kw.isEmpty();
+
+    if (useSearchFilter && db) {
+        Vector<int> batchPids;
+        for (const auto& itm : batchItems) {
+            batchPids.push_back(itm.productId);
+        }
+        Vector<user_query::PickerProductInfo> found;
+        bool exactHash = false;
+        user_query::search_products_for_picker(
+            db, kw.toStdString(), "", "", false, batchPids, found, exactHash
+        );
+        for (size_t i = 0; i < found.size(); ++i) {
+            matchedPids.insert(found[i].productId);
+        }
+    }
+
+    int firstVisibleRow = -1;
+    int selectedRow = inboundProductTable->currentRow();
+    bool selectedVisible = false;
+
+    for (int r = 0; r < inboundProductTable->rowCount(); ++r) {
+        auto* itName = inboundProductTable->item(r, 0);
+        if (!itName) continue;
+        int pid = itName->data(Qt::UserRole).toInt();
+        int rem = itName->data(Qt::UserRole + 1).toInt();
+
+        bool visible = true;
+        if (onlyRem && rem <= 0) visible = false;
+        if (visible && useSearchFilter && matchedPids.find(pid) == matchedPids.end()) {
+            visible = false;
+        }
+        inboundProductTable->setRowHidden(r, !visible);
+        if (visible) {
+            if (firstVisibleRow < 0) firstVisibleRow = r;
+            if (r == selectedRow) selectedVisible = true;
+        }
+    }
+
+    if (!selectedVisible && firstVisibleRow >= 0) {
+        inboundProductTable->selectRow(firstVisibleRow);
+    } else if (!selectedVisible && firstVisibleRow < 0) {
+        onInboundProductSelected(0);
+    }
+}
+
 void UnitEntryDialog::refreshProductEntryTab(bool scrollToBottom)
 {
-    if (hubType != HubType::INBOUND || !inboundProductCombo) return;
-
-    inboundProductCombo->blockSignals(true);
-    int currentPid = inboundProductCombo->currentData().toInt();
-    inboundProductCombo->clear();
+    if (hubType != HubType::INBOUND || !inboundProductTable) return;
 
     int totalBatchUnits = 0;
     int totalActualUnits = 0;
+    int prevPid = selectedInboundProductId;
 
-    for (const auto& itm : batchItems) {
+    inboundProductTable->setUpdatesEnabled(false);
+    inboundProductTable->blockSignals(true);
+    inboundProductTable->setRowCount(static_cast<int>(batchItems.size()));
+
+    QFont boldNameFont = font();
+    boldNameFont.setWeight(QFont::DemiBold);
+
+    int restoreRow = -1;
+    for (int r = 0; r < static_cast<int>(batchItems.size()); ++r) {
+        const auto& itm = batchItems[static_cast<size_t>(r)];
         int pendingForItm = getPendingCountForProduct(itm.productId);
         int effActual = itm.actualQty + pendingForItm;
-        totalBatchUnits += itm.batchQty;
-        totalActualUnits += effActual;
         int rem = std::max(0, itm.batchQty - effActual);
 
-        QString itemText = QString("[%1] %2 — SL: %3 | Đã nhận: %4 | Còn thiếu: %5")
-            .arg(itm.productCode, itm.productName)
-            .arg(itm.batchQty).arg(effActual).arg(rem);
-        if (rem == 0) itemText += (pendingForItm > 0 ? "  ✅ ĐÃ ĐỦ (Chờ lưu)" : "  ✅ ĐÃ ĐỦ");
+        totalBatchUnits += itm.batchQty;
+        totalActualUnits += effActual;
 
-        inboundProductCombo->addItem(itemText, itm.productId);
-    }
+        auto* itName = new QTableWidgetItem(itm.productName);
+        itName->setFont(boldNameFont);
+        itName->setData(Qt::UserRole, itm.productId);
+        itName->setData(Qt::UserRole + 1, rem);
 
-    int restoreIdx = 0;
-    if (currentPid > 0) {
-        for (int i = 0; i < inboundProductCombo->count(); ++i) {
-            if (inboundProductCombo->itemData(i).toInt() == currentPid) {
-                restoreIdx = i;
-                break;
-            }
+        auto* itCode = new QTableWidgetItem(itm.productCode);
+        itCode->setForeground(QColor("#1d4ed8"));
+
+        auto* itPlan = new QTableWidgetItem(QString::number(itm.batchQty));
+        itPlan->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+
+        auto* itAct = new QTableWidgetItem(QString::number(effActual));
+        itAct->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        itAct->setForeground(QColor(effActual > 0 ? "#16a34a" : "#64748b"));
+        if (effActual > 0) {
+            QFont bf = itAct->font();
+            bf.setBold(true);
+            itAct->setFont(bf);
+        }
+
+        auto* itRem = new QTableWidgetItem(rem == 0 ? "✓" : QString::number(rem));
+        itRem->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        itRem->setForeground(QColor(rem == 0 ? "#16a34a" : "#ea580c"));
+        QFont rf = itRem->font();
+        rf.setBold(true);
+        itRem->setFont(rf);
+
+        inboundProductTable->setItem(r, 0, itName);
+        inboundProductTable->setItem(r, 1, itCode);
+        inboundProductTable->setItem(r, 2, itPlan);
+        inboundProductTable->setItem(r, 3, itAct);
+        inboundProductTable->setItem(r, 4, itRem);
+
+        if (prevPid > 0 && itm.productId == prevPid) {
+            restoreRow = r;
         }
     }
-    if (inboundProductCombo->count() > 0) {
-        inboundProductCombo->setCurrentIndex(restoreIdx);
+
+    if (restoreRow < 0 && !batchItems.empty()) {
+        restoreRow = 0;
     }
-    inboundProductCombo->blockSignals(false);
+    if (restoreRow >= 0) {
+        inboundProductTable->selectRow(restoreRow);
+        selectedInboundProductId = batchItems[static_cast<size_t>(restoreRow)].productId;
+    } else {
+        selectedInboundProductId = 0;
+    }
+
+    inboundProductTable->blockSignals(false);
+    inboundProductTable->setUpdatesEnabled(true);
+
+    filterInboundProductTable();
 
     if (overallBatchProgressLabel) {
         int totalPending = static_cast<int>(pendingInboundUnits.size());
-        QString progText = QString("Tổng tiến độ toàn đợt nhận: Đã nhận <b>%1 / %2</b> cái")
+        QString progText = QString("Tổng tiến độ toàn đợt: Đã nhận <b>%1 / %2</b> cái")
             .arg(totalActualUnits).arg(totalBatchUnits);
         if (totalPending > 0) {
-            progText += QString(" <span style='color: #2563eb;'>(trong đó <b>%1</b> cái đang chờ lưu)</span>").arg(totalPending);
+            progText += QString(" <span style='color: #2563eb;'>(+%1 chờ lưu)</span>").arg(totalPending);
         }
-        progText += QString(" (Còn thiếu: <b>%1</b> cái).").arg(std::max(0, totalBatchUnits - totalActualUnits));
+        progText += QString(" | Còn thiếu: <b>%1</b> cái.").arg(std::max(0, totalBatchUnits - totalActualUnits));
         overallBatchProgressLabel->setText(progText);
     }
 
     int prevScroll = prodUnitsTable && prodUnitsTable->verticalScrollBar() ? prodUnitsTable->verticalScrollBar()->value() : 0;
-    onInboundProductComboChanged(inboundProductCombo->currentIndex());
+    onInboundProductSelected(selectedInboundProductId);
 
     if (prodUnitsTable) {
         if (scrollToBottom) {
@@ -5159,18 +5335,33 @@ void UnitEntryDialog::refreshProductEntryTab(bool scrollToBottom)
     }
 }
 
-void UnitEntryDialog::onInboundProductComboChanged(int index)
+void UnitEntryDialog::onInboundProductSelected(int productId)
 {
-    if (index < 0 || index >= static_cast<int>(batchItems.size())) {
+    int index = findBatchItemIndexByProductId(productId);
+    selectedInboundProductId = (index >= 0) ? productId : 0;
+
+    if (index < 0) {
+        if (selectedProdTitleLabel) {
+            selectedProdTitleLabel->setText("<b>Chọn một sản phẩm ở danh sách bên trái</b>");
+        }
         if (prodProgressBar) {
             prodProgressBar->setMaximum(1);
             prodProgressBar->setValue(0);
         }
         if (prodUnitsTable) prodUnitsTable->setRowCount(0);
+        if (inboundSerialInput) inboundSerialInput->setEnabled(false);
+        if (recordInboundSerialBtn) recordInboundSerialBtn->setEnabled(false);
+        if (batchPasteSerialsBtn) batchPasteSerialsBtn->setEnabled(false);
         return;
     }
 
-    const auto& itm = batchItems[index];
+    const auto& itm = batchItems[static_cast<size_t>(index)];
+    if (selectedProdTitleLabel) {
+        selectedProdTitleLabel->setText(
+            QString("<b>%1</b> <span style='color:#1d4ed8; font-size:12px; font-weight:600;'>[%2]</span>")
+                .arg(itm.productName, itm.productCode)
+        );
+    }
     int pid = itm.productId;
     int target = itm.batchQty;
     int pendingCount = getPendingCountForProduct(pid);
@@ -5393,9 +5584,7 @@ void UnitEntryDialog::onInboundProductComboChanged(int index)
 void UnitEntryDialog::onRecordInboundSerial()
 {
     if (!db || hubType != HubType::INBOUND || isLogisticsCompleted) return;
-    if (!inboundProductCombo || inboundProductCombo->count() == 0) return;
-
-    int curIdx = inboundProductCombo->currentIndex();
+    int curIdx = findBatchItemIndexByProductId(selectedInboundProductId);
     if (curIdx < 0 || curIdx >= static_cast<int>(batchItems.size())) return;
 
     const auto& itm = batchItems[curIdx];
@@ -5435,7 +5624,7 @@ void UnitEntryDialog::onRecordInboundSerial()
 void UnitEntryDialog::onBatchPasteSerials()
 {
     if (!db || hubType != HubType::INBOUND || isLogisticsCompleted) return;
-    int curIdx = inboundProductCombo ? inboundProductCombo->currentIndex() : -1;
+    int curIdx = findBatchItemIndexByProductId(selectedInboundProductId);
     if (curIdx < 0 || curIdx >= static_cast<int>(batchItems.size())) return;
 
     const auto& itm = batchItems[curIdx];
@@ -6112,7 +6301,7 @@ bool UnitEntryDialog::recordCustomSerial(const QString& serial, QString& outErrM
     }
 
     if (hubType == HubType::INBOUND) {
-        int curIdx = inboundProductCombo ? inboundProductCombo->currentIndex() : -1;
+        int curIdx = findBatchItemIndexByProductId(selectedInboundProductId);
         if (curIdx < 0 && !batchItems.empty()) curIdx = 0;
         if (curIdx < 0 || curIdx >= static_cast<int>(batchItems.size())) {
             outErrMsg = "Chưa chọn sản phẩm để nhập.";
