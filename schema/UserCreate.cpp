@@ -18,8 +18,7 @@ namespace user_create
     using user_internal::toUpperAscii;
     using user_internal::formatSeqCode;
     using user_internal::extractMaxSequence;
-    using user_internal::previewNextCode;
-    using user_internal::consumeNextCode;
+    using user_internal::allocateCode;
     using user_internal::findIdByUniqueCol;
     using user_internal::getProductCodeLabel;
     using user_internal::isInternalUnitStatus;
@@ -309,13 +308,13 @@ namespace user_create
             }
 
             std::string orderCode;
-            OperationResult codeRes = consumeNextCode(
+            OperationResult codeRes = allocateCode(
                 db,
                 isInbound ? "inbound_type" : "outbound_type",
                 "type", orderType, "code",
                 spec.txnTable, spec.txnCodeCol,
                 spec.txnPrefix, isInbound ? "PUR" : "SEL",
-                orderCode
+                orderCode, true
             );
             if (!codeRes) return codeRes;
 
@@ -1242,12 +1241,16 @@ namespace user_create
 
     std::string generateUniqueCheckCode(Database* db, const std::string& checkType)
     {
-        return previewNextCode(db, "check_type", "check_type", checkType, "", "inventory_check", "check_code", "CHK-", checkType);
+        std::string code;
+        allocateCode(db, "check_type", "check_type", checkType, "", "inventory_check", "check_code", "CHK-", checkType, code, false);
+        return code;
     }
 
     std::string generateUniqueAdjustCode(Database* db, const std::string& reason)
     {
-        return previewNextCode(db, "reason", "reason", reason, "code", "adjustment_movement", "adjust_code", "ADJ-", "STD");
+        std::string code;
+        allocateCode(db, "reason", "reason", reason, "code", "adjustment_movement", "adjust_code", "ADJ-", "STD", code, false);
+        return code;
     }
 
     OperationResult createInventoryCheck(
@@ -1290,9 +1293,9 @@ namespace user_create
         }
 
         std::string checkCode;
-        OperationResult codeRes = consumeNextCode(
+        OperationResult codeRes = allocateCode(
             db, "check_type", "check_type", checkType, "",
-            "inventory_check", "check_code", "CHK-", checkType, checkCode
+            "inventory_check", "check_code", "CHK-", checkType, checkCode, true
         );
         if (!codeRes) return codeRes;
         Record chkRec;
@@ -1445,9 +1448,9 @@ namespace user_create
         }
 
         std::string adjCode;
-        OperationResult codeRes = consumeNextCode(
+        OperationResult codeRes = allocateCode(
             db, "reason", "reason", reason, "code",
-            "adjustment_movement", "adjust_code", "ADJ-", "STD", adjCode
+            "adjustment_movement", "adjust_code", "ADJ-", "STD", adjCode, true
         );
         if (!codeRes) return codeRes;
         Record adjRec;

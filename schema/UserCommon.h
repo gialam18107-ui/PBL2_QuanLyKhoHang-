@@ -3,7 +3,7 @@
 
 /**
  * @file UserCommon.h
- * @brief Shared internal helper utilities (`namespace user_internal`) for
+ * @brief Shared internal helpers (`namespace user_internal`) for
  *        `UserCreate`, `UserUpdate`, `UserDelete`, and `UserQuery`.
  *        Uses no STL containers or smart pointers (per `project_rules.md`).
  */
@@ -30,11 +30,9 @@ namespace user_internal {
 // ========================================================
 
 /**
- * @brief Manages database transaction lifetime using RAII.
- * - Automatically calls `rollback()` in the destructor if a transaction is
- *   still active without a prior `commit()` (prevents leaks on early returns).
- * - Set `shouldManage = false` when called inside an outer transaction
- *   already started by the caller (`begin()`/`commit()`/`rollback()` become no-ops).
+ * @brief Manages transaction lifetime via RAII.
+ * Rolls back automatically in `~TxGuard()` if `commit()` was not called.
+ * Pass `shouldManage = false` when already inside an outer transaction.
  */
 struct TxGuard {
     Database* db = nullptr;
@@ -43,11 +41,9 @@ struct TxGuard {
 
     TxGuard(Database* database, bool shouldManage = true)
         : db(database), manage(shouldManage), active(false) {}
-
     TxGuard(const TxGuard&) = delete;
     TxGuard& operator=(const TxGuard&) = delete;
 
-    /// Begins a transaction if `manage == true`. Returns true when ready to execute.
     bool begin() {
         if (!manage) return true;
         if (!db || !db->beginTransaction()) return false;
@@ -55,32 +51,22 @@ struct TxGuard {
         return true;
     }
 
-    /// Commits pending changes and closes the active transaction.
     void commit() {
-        if (active && db) {
-            db->commit();
-            active = false;
-        }
+        if (active && db) { db->commit(); active = false; }
     }
 
-    /// Rolls back pending changes if the transaction is still active.
     void rollback() {
-        if (active && db) {
-            db->rollback();
-            active = false;
-        }
+        if (active && db) { db->rollback(); active = false; }
     }
 
-    ~TxGuard() {
-        rollback();
-    }
+    ~TxGuard() { rollback(); }
 };
 
 // ========================================================
 // SAFE RECORD ACCESSORS & WRITERS
 // ========================================================
 
-/// Safely reads an `int` column (accepts `double` via cast). Returns `def` if missing or incompatible.
+/// Safely reads an `int` column (accepts `double` via cast).
 inline int getInt(const Record& r, const std::string& col, int def = 0) {
     if (!r.has(col)) return def;
     const Value& v = r.get(col);
@@ -88,62 +74,48 @@ inline int getInt(const Record& r, const std::string& col, int def = 0) {
     if (std::holds_alternative<double>(v)) return static_cast<int>(std::get<double>(v));
     return def;
 }
-
-/// Pointer overload of `getInt`; returns `def` when `r == nullptr`.
 inline int getInt(const Record* r, const std::string& col, int def = 0) {
     return r ? getInt(*r, col, def) : def;
 }
 
-/// Reads a column only if it holds `std::string`. Returns `def` if missing, NULL, or another type.
+/// Reads a column only if it holds `std::string`.
 inline std::string getStr(const Record& r, const std::string& col, const std::string& def = "") {
     if (!r.has(col)) return def;
     const Value& v = r.get(col);
     return std::holds_alternative<std::string>(v) ? std::get<std::string>(v) : def;
 }
-
-/// Pointer overload of `getStr`; returns `def` when `r == nullptr`.
 inline std::string getStr(const Record* r, const std::string& col, const std::string& def = "") {
     return r ? getStr(*r, col, def) : def;
 }
 
-/**
- * @brief Converts any non-NULL Value (int, double, bool, string) to string via `valueToString`.
- * Unlike `getStr`, which requires `std::string`, this accepts all types except `monostate`.
- */
+/// Converts any non-NULL Value to string via `valueToString`.
 inline std::string getValStr(const Record& r, const std::string& col, const std::string& def = "") {
     if (!r.has(col)) return def;
     const Value& v = r.get(col);
-    if (std::holds_alternative<std::monostate>(v)) return def;
-    return valueToString(v);
+    return std::holds_alternative<std::monostate>(v) ? def : valueToString(v);
 }
 
-/// Safely reads a `bool` column. Returns `def` if missing or incompatible.
+/// Safely reads a `bool` column.
 inline bool getBool(const Record& r, const std::string& col, bool def = false) {
     if (!r.has(col)) return def;
     const Value& v = r.get(col);
     return std::holds_alternative<bool>(v) ? std::get<bool>(v) : def;
 }
-
-/// Pointer overload of `getBool`; returns `def` when `r == nullptr`.
 inline bool getBool(const Record* r, const std::string& col, bool def = false) {
     return r ? getBool(*r, col, def) : def;
 }
 
-/// Converts an empty string to SQL NULL (`Value{}` / `monostate`); keeps non-empty strings as `Value(s)`.
+/// Converts an empty string to SQL NULL (`Value{}`).
 inline Value nullableStr(const std::string& s) {
     return s.empty() ? Value{} : Value(s);
 }
 
-/// Copies `src[srcKey]` into `dst[dstKey]` if `src` contains `srcKey`.
+/// Copies `src[srcKey]` into `dst[dstKey]` if present.
 inline void copyCol(Record& dst, const std::string& dstKey, const Record& src, const std::string& srcKey) {
     if (src.has(srcKey)) dst.set(dstKey, src.get(srcKey));
 }
 
-/**
- * @brief Writes both `prefix.col` and `col` into `dst` when `src` contains `col`.
- * Used in `UserQuery` to stay compatible with both qualified (`product.product_code`)
- * and unqualified (`product_code`) column keys expected by UI and tests.
- */
+/// Writes both `prefix.col` and `col` into `dst` (for qualified/unqualified query keys).
 inline void copyDual(Record& dst, const std::string& prefix, const Record& src, const std::string& col) {
     if (src.has(col)) {
         const Value& v = src.get(col);
@@ -153,32 +125,26 @@ inline void copyDual(Record& dst, const std::string& prefix, const Record& src, 
 }
 
 // ========================================================
-// STRING, DATE & SEQUENCE CODE HELPERS
+// STRING, DATE & CODE SEQUENCE HELPERS
 // ========================================================
 
-/// Converts ASCII characters to uppercase while leaving UTF-8 multibyte sequences intact.
+/// Uppercases ASCII characters while leaving UTF-8 sequences intact.
 inline std::string toUpperAscii(const std::string& s) {
     std::string out = s;
-    for (char& c : out) {
-        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    }
+    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     return out;
 }
 
-/// Trims leading and trailing whitespace characters.
+/// Trims leading and trailing whitespace.
 inline std::string trimWhitespace(const std::string& s) {
     size_t start = 0;
-    while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) {
-        ++start;
-    }
+    while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start]))) ++start;
     size_t end = s.size();
-    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) {
-        --end;
-    }
+    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1]))) --end;
     return s.substr(start, end - start);
 }
 
-/// Returns the current local date formatted as `YYYY-MM-DD`.
+/// Returns the current local date as `YYYY-MM-DD`.
 inline std::string getTodayDateStr() {
     std::time_t t = std::time(nullptr);
     std::tm tmVal{};
@@ -188,130 +154,39 @@ inline std::string getTodayDateStr() {
     localtime_r(&t, &tmVal);
 #endif
     std::ostringstream oss;
-    oss << std::setfill('0')
-        << (tmVal.tm_year + 1900) << "-"
+    oss << std::setfill('0') << (tmVal.tm_year + 1900) << "-"
         << std::setw(2) << (tmVal.tm_mon + 1) << "-"
         << std::setw(2) << tmVal.tm_mday;
     return oss.str();
 }
 
-/// Formats a prefix with a zero-padded sequence number (e.g. `formatSeqCode("IN-PUR-", 12, 6)` -> `"IN-PUR-000012"`).
+/// Formats `prefix` followed by a zero-padded sequence number (e.g. `"IN-PUR-000012"`).
 inline std::string formatSeqCode(const std::string& prefix, int seq, int width) {
     std::ostringstream oss;
     oss << prefix << std::setfill('0') << std::setw(width) << seq;
     return oss.str();
 }
 
-/**
- * @brief Finds the maximum numeric sequence among codes starting with `prefix`.
- * Used for `customer_code` (`"IN-"` / `"BS-"`), where no single lookup row stores `next_code_no`.
- */
+/// Finds the maximum numeric sequence among codes starting with `prefix` (used for `customer_code`).
 inline int extractMaxSequence(const Table* tbl, const std::string& col, const std::string& prefix) {
     if (!tbl) return 0;
-    const size_t numOffset = prefix.size();
+    const size_t offset = prefix.size();
     int maxSeq = 0;
     for (const Record& r : tbl->view()) {
         std::string code = getStr(r, col);
-        if (code.rfind(prefix, 0) == 0 && code.length() > numOffset) {
-            try {
-                int seq = std::stoi(code.substr(numOffset));
-                if (seq > maxSeq) maxSeq = seq;
-            } catch (...) {}
+        if (code.rfind(prefix, 0) == 0 && code.length() > offset) {
+            try { maxSeq = std::max(maxSeq, std::stoi(code.substr(offset))); } catch (...) {}
         }
     }
     return maxSeq;
 }
 
 /**
- * @brief Reads a lookup row's PK, short code, and `next_code_no` without mutating the DB.
- * Matches `typeCol == typeVal` first, then falls back to `codeCol == typeVal` so short aliases
- * like `"PUR"`, `"ADJ"`, or `"DMG"` are also accepted.
+ * @brief Allocates (or previews) the next unique 6-digit code from a lookup table's `next_code_no`.
+ * Matches `typeCol == typeVal` first, then falls back to `codeCol == typeVal` for short aliases.
+ * When `consume == true`, updates `next_code_no = seq + 1` (call inside an active `TxGuard`).
  */
-inline bool peekNextCodeInfo(
-    Database* db,
-    const std::string& lookupTblName,
-    const std::string& typeCol,
-    const std::string& typeVal,
-    const std::string& codeCol,
-    int& outRowId,
-    std::string& outShortCode,
-    int& outSeq
-) {
-    outRowId = 0;
-    outShortCode.clear();
-    outSeq = 1;
-    const Table* tbl = db ? db->getTable(lookupTblName) : nullptr;
-    if (!tbl) return false;
-
-    const std::string pkCol = tbl->getPrimaryKeyColumn();
-    const Record* matched = nullptr;
-    Record fallbackCopy;
-
-    for (const auto& r : tbl->view()) {
-        if (getStr(r, typeCol) == typeVal) {
-            fallbackCopy = r;
-            matched = &fallbackCopy;
-            break;
-        }
-        if (!codeCol.empty() && getStr(r, codeCol) == typeVal && !matched) {
-            fallbackCopy = r;
-            matched = &fallbackCopy;
-        }
-    }
-    if (!matched) return false;
-
-    outRowId = getInt(*matched, pkCol, 0);
-    outShortCode = (!codeCol.empty() && !getStr(*matched, codeCol).empty()) ? getStr(*matched, codeCol) : typeVal;
-    outSeq = std::max(1, getInt(*matched, "next_code_no", 1));
-    return true;
-}
-
-/**
- * @brief Starts at `startSeq` and advances until `fullPrefix + zeroPad(seq, 6)` is unused.
- * Takes O(1) (one Hash lookup) when `next_code_no` is synced, and stays collision-proof if stale.
- */
-inline int resolveNextUniqueSeq(
-    const Table* targetTbl,
-    const std::string& targetCodeCol,
-    const std::string& fullPrefix,
-    int startSeq
-) {
-    int seq = std::max(1, startSeq);
-    if (!targetTbl) return seq;
-    while (targetTbl->contains(targetCodeCol, Value(formatSeqCode(fullPrefix, seq, 6)))) {
-        ++seq;
-    }
-    return seq;
-}
-
-/// Previews the next formatted code from a master lookup table without incrementing `next_code_no`.
-inline std::string previewNextCode(
-    Database* db,
-    const std::string& lookupTblName,
-    const std::string& typeCol,
-    const std::string& typeVal,
-    const std::string& codeCol,
-    const std::string& targetTblName,
-    const std::string& targetCodeCol,
-    const std::string& outerPrefix,
-    const std::string& fallbackShortCode
-) {
-    int rowId = 0;
-    std::string shortCode;
-    int startSeq = 1;
-    if (!peekNextCodeInfo(db, lookupTblName, typeCol, typeVal, codeCol, rowId, shortCode, startSeq)) {
-        shortCode = fallbackShortCode;
-    }
-    std::string fullPrefix = outerPrefix + shortCode + "-";
-    int seq = resolveNextUniqueSeq(db ? db->getTable(targetTblName) : nullptr, targetCodeCol, fullPrefix, startSeq);
-    return formatSeqCode(fullPrefix, seq, 6);
-}
-
-/**
- * @brief Allocates the next formatted code from a master lookup table and bumps `next_code_no = seq + 1`.
- * @note Must be called inside the caller's active `TxGuard` so rollback reverts `next_code_no`.
- */
-inline OperationResult consumeNextCode(
+inline OperationResult allocateCode(
     Database* db,
     const std::string& lookupTblName,
     const std::string& typeCol,
@@ -321,20 +196,43 @@ inline OperationResult consumeNextCode(
     const std::string& targetCodeCol,
     const std::string& outerPrefix,
     const std::string& fallbackShortCode,
-    std::string& outCode
+    std::string& outCode,
+    bool consume
 ) {
     outCode.clear();
     int rowId = 0;
-    std::string shortCode;
-    int startSeq = 1;
-    bool found = peekNextCodeInfo(db, lookupTblName, typeCol, typeVal, codeCol, rowId, shortCode, startSeq);
-    if (!found) shortCode = fallbackShortCode;
+    int seq = 1;
+    std::string shortCode = fallbackShortCode;
+    bool found = false;
 
-    std::string fullPrefix = outerPrefix + shortCode + "-";
-    int seq = resolveNextUniqueSeq(db ? db->getTable(targetTblName) : nullptr, targetCodeCol, fullPrefix, startSeq);
+    if (const Table* lookupTbl = db ? db->getTable(lookupTblName) : nullptr) {
+        const std::string pkCol = lookupTbl->getPrimaryKeyColumn();
+        Record matched;
+        for (const auto& r : lookupTbl->view()) {
+            if (getStr(r, typeCol) == typeVal) {
+                matched = r; found = true; break;
+            }
+            if (!codeCol.empty() && getStr(r, codeCol) == typeVal && !found) {
+                matched = r; found = true;
+            }
+        }
+        if (found) {
+            rowId = getInt(matched, pkCol, 0);
+            if (!codeCol.empty() && !getStr(matched, codeCol).empty()) shortCode = getStr(matched, codeCol);
+            else shortCode = typeVal;
+            seq = std::max(1, getInt(matched, "next_code_no", 1));
+        }
+    }
+
+    const std::string fullPrefix = outerPrefix + shortCode + "-";
+    if (const Table* targetTbl = db ? db->getTable(targetTblName) : nullptr) {
+        while (targetTbl->contains(targetCodeCol, Value(formatSeqCode(fullPrefix, seq, 6)))) {
+            ++seq;
+        }
+    }
     outCode = formatSeqCode(fullPrefix, seq, 6);
 
-    if (found && rowId > 0) {
+    if (consume && found && rowId > 0) {
         Record upd;
         upd.set("next_code_no", seq + 1);
         OperationResult rUp = db->update(lookupTblName, rowId, upd);
@@ -347,7 +245,7 @@ inline OperationResult consumeNextCode(
 // SCHEMA & DOMAIN HELPERS
 // ========================================================
 
-/// Maps a category name (`CPU`, `GPU`, etc.) to its hardware spec table name (`cpu`, `gpu`, etc.).
+/// Maps a category name (`CPU`, `GPU`, ...) to its spec table name (`cpu`, `gpu`, ...).
 inline std::string getSpecTableName(const std::string& categoryName) {
     std::string up = toUpperAscii(categoryName);
     if (up == "CPU") return "cpu";
@@ -361,36 +259,27 @@ inline std::string getSpecTableName(const std::string& categoryName) {
     return "";
 }
 
-/// Extracts inbound transaction ID from `inbound_transaction_id` or legacy alias `inbound_id`.
+/// Extracts inbound transaction ID (`inbound_transaction_id` or `inbound_id`).
 inline int getInboundTxnId(const Record& r) {
     int id = getInt(r, "inbound_transaction_id", -1);
     return (id >= 0) ? id : getInt(r, "inbound_id", -1);
 }
 
-/**
- * @brief Extracts outbound transaction ID as a `Value`.
- * Handles the existing schema/CSV PK typo (`outbound_trainsaction_id` on `outbound_transaction`)
- * while falling back to `outbound_transaction_id` (child tables) and `outbound_id`.
- */
+/// Extracts outbound transaction ID as `Value` (handles PK typo `outbound_trainsaction_id`).
 inline Value getOutboundTxnIdVal(const Record& r) {
-    // Handle schema PK typo: outbound_transaction uses "outbound_trainsaction_id"
     if (r.has("outbound_trainsaction_id")) return r.get("outbound_trainsaction_id");
     if (r.has("outbound_transaction_id")) return r.get("outbound_transaction_id");
     if (r.has("outbound_id")) return r.get("outbound_id");
     return Value{};
 }
 
-/// Extracts outbound transaction ID as `int` (returns -1 if missing or not an integer).
+/// Extracts outbound transaction ID as `int` (-1 if missing).
 inline int getOutboundTxnId(const Record& r) {
     Value v = getOutboundTxnIdVal(r);
     return std::holds_alternative<int>(v) ? std::get<int>(v) : -1;
 }
 
-/**
- * @brief Reverse-looks up the auto-increment primary key (ID) of a record using a unique column
- *        (e.g. `product_code`, `inbound_code`, `serial`) right after `insertRecord`.
- * Returns `0` if not found. Defaults to `tbl->getPrimaryKeyColumn()` when `pkCol` is empty.
- */
+/// Reverse-looks up the auto-increment PK right after `insertRecord` using a unique column (returns 0 if missing).
 inline int findIdByUniqueCol(const Table* tbl, const std::string& matchCol, const Value& matchVal, const std::string& pkCol = "") {
     if (!tbl) return 0;
     std::string resolvedPk = pkCol.empty() ? tbl->getPrimaryKeyColumn() : pkCol;
@@ -404,66 +293,46 @@ inline int findIdByUniqueCol(const Table* tbl, const std::string& matchCol, cons
     return 0;
 }
 
-/// Returns `product_code` for error messages, falling back to `"ID <pid>"` or `"<pid>"`.
-inline std::string getProductCodeLabel(Database* db, int pid, bool idPrefixFallback = true) {
+/// Returns `product_code` for error messages, falling back to `"ID <pid>"`.
+inline std::string getProductCodeLabel(Database* db, int pid) {
     if (db && pid > 0) {
-        const Table* prodTbl = db->getTable("product");
-        if (prodTbl) {
+        if (const Table* prodTbl = db->getTable("product")) {
             std::string code = getStr(prodTbl->getRecordById(pid), "product_code");
             if (!code.empty()) return code;
         }
     }
-    return idPrefixFallback ? ("ID " + std::to_string(pid)) : std::to_string(pid);
+    return "ID " + std::to_string(pid);
 }
 
 // ========================================================
 // STATUS PREDICATES
 // ========================================================
 
-/// Returns true for internal warehouse unit statuses (`AVAILABLE`, `WARRANTY`, `SCRAPPED`).
 inline bool isInternalUnitStatus(const std::string& st) {
     return st == "AVAILABLE" || st == "WARRANTY" || st == "SCRAPPED";
 }
-
-/// Returns true for completed statuses (`COMPLETED` or lowercase `completed`).
-inline bool isCompletedStatus(const std::string& st) {
-    return st == "COMPLETED" || st == "completed";
-}
-
-/// Returns true for cancelled statuses (`CANCELLED` or lowercase `cancelled`).
-inline bool isCancelledStatus(const std::string& st) {
-    return st == "CANCELLED" || st == "cancelled";
-}
-
-/// Returns true for terminal/locked statuses (`COMPLETED` or `CANCELLED`).
-inline bool isTerminalStatus(const std::string& st) {
-    return isCompletedStatus(st) || isCancelledStatus(st);
-}
+inline bool isCompletedStatus(const std::string& st) { return st == "COMPLETED"; }
+inline bool isCancelledStatus(const std::string& st) { return st == "CANCELLED"; }
+inline bool isTerminalStatus(const std::string& st) { return isCompletedStatus(st) || isCancelledStatus(st); }
 
 // ========================================================
 // PRODUCT STOCK BUCKET HELPERS
 // ========================================================
 
-/**
- * @brief Bundles the three warehouse stock counters on `product`
- *        (`AVAILABLE`, `WARRANTY`, `SCRAPPED`) with non-negative updates.
- */
+/// Bundles the three in-warehouse stock counters on `product` with non-negative updates.
 struct ProductStock {
     int avail = 0;
     int warr = 0;
     int scrap = 0;
 
-    /// Total in-warehouse quantity (excludes `OUT`).
     int total() const { return avail + warr + scrap; }
 
-    /// Adds `delta` to the matching status bucket, clamped to >= 0.
     void add(const std::string& st, int delta) {
         if (st == "AVAILABLE") avail = std::max(0, avail + delta);
         else if (st == "WARRANTY") warr = std::max(0, warr + delta);
         else if (st == "SCRAPPED") scrap = std::max(0, scrap + delta);
     }
 
-    /// Builds a `Record` containing the three counter fields for `db->update("product", ...)`.
     Record toUpdateRecord() const {
         Record r;
         r.set("available_quantity", avail);
@@ -473,24 +342,17 @@ struct ProductStock {
     }
 };
 
-/// Reads the three stock counters from a product record (zeros if `pRec == nullptr`).
 inline ProductStock readProductStock(const Record* pRec) {
-    ProductStock s;
-    if (pRec) {
-        s.avail = getInt(*pRec, "available_quantity", 0);
-        s.warr = getInt(*pRec, "warranty_quantity", 0);
-        s.scrap = getInt(*pRec, "scrapped_quantity", 0);
-    }
-    return s;
+    return pRec ? ProductStock{
+        getInt(*pRec, "available_quantity", 0),
+        getInt(*pRec, "warranty_quantity", 0),
+        getInt(*pRec, "scrapped_quantity", 0)
+    } : ProductStock{};
 }
 
-/// Moves `count` units of `productId` from bucket `fromSt` to `toSt` and updates `product`.
+/// Shifts `count` units of `productId` from `fromSt` to `toSt` on `product`.
 inline OperationResult shiftProductStock(
-    Database* db,
-    int productId,
-    const std::string& fromSt,
-    const std::string& toSt,
-    int count
+    Database* db, int productId, const std::string& fromSt, const std::string& toSt, int count
 ) {
     const Table* prodTbl = db ? db->getTable("product") : nullptr;
     const Record* pRec = prodTbl ? prodTbl->getRecordById(productId) : nullptr;
@@ -505,15 +367,8 @@ inline OperationResult shiftProductStock(
 // SHARED BUSINESS RULE HELPERS
 // ========================================================
 
-/**
- * @brief Enforces Stock Freeze (Rule 5.1.3) for a list of products.
- * Returns a failure result if any product belongs to an open (`PENDING`/`PROCESSING`) check.
- */
-inline OperationResult checkStockFreeze(
-    Database* db,
-    const Vector<int>& productIds,
-    const std::string& actionMsg
-) {
+/// Enforces Stock Freeze (Rule 5.1.3) for one or more products in open (`PENDING`/`PROCESSING`) checks.
+inline OperationResult checkStockFreeze(Database* db, const Vector<int>& productIds, const std::string& actionMsg) {
     int conflictPid = 0;
     std::string activeCheckCode = user_query::find_active_inventory_check_for_products(db, productIds, conflictPid);
     if (!activeCheckCode.empty()) {
@@ -527,30 +382,15 @@ inline OperationResult checkStockFreeze(
     return OperationResult{true, "", 0};
 }
 
-/// Enforces Stock Freeze (Rule 5.1.3) for a single product.
-inline OperationResult checkStockFreezeSingle(
-    Database* db,
-    int productId,
-    const std::string& actionMsg
-) {
-    std::string activeCheckCode = user_query::find_active_inventory_check_for_product(db, productId);
-    if (!activeCheckCode.empty()) {
-        return OperationResult{
-            false,
-            "Sản phẩm [" + getProductCodeLabel(db, productId) + "] đang thuộc đợt kiểm kê [" +
-                activeCheckCode + "] chưa kết thúc. " + actionMsg,
-            0
-        };
-    }
-    return OperationResult{true, "", 0};
+inline OperationResult checkStockFreeze(Database* db, int productId, const std::string& actionMsg) {
+    Vector<int> ids;
+    ids.push_back(productId);
+    return checkStockFreeze(db, ids, actionMsg);
 }
 
 /**
- * @brief Validates a referenced inventory check code (`source_code`) and product scope (Rule 5.4).
- * - Verifies `checkCode` exists in `inventory_check`.
- * - When `requireCompleted == true`, requires the check status to be `COMPLETED`.
- * - When `uniqueInTable` is non-empty, ensures no record in that table already uses `source_code == checkCode`.
- * - Verifies every ID in `productIds` exists in `inventory_check_quantity` for that check.
+ * @brief Validates a referenced `check_code` (`source_code`) and audited product scope (Rule 5.4).
+ * Optionally enforces `status == COMPLETED` and uniqueness in `uniqueInTable`.
  */
 inline OperationResult validateCheckProductScope(
     Database* db,
@@ -570,26 +410,16 @@ inline OperationResult validateCheckProductScope(
 
     const Record& chkRec = *chkRecs.begin();
     if (requireCompleted && getStr(chkRec, "status") != "COMPLETED") {
-        return OperationResult{
-            false,
-            "Chỉ được tạo " + docLabelVi + " sau khi đợt kiểm kho [" + checkCode + "] đã hoàn thành.",
-            0
-        };
+        return OperationResult{false, "Chỉ được tạo " + docLabelVi + " sau khi đợt kiểm kho [" + checkCode + "] đã hoàn thành.", 0};
     }
-
     if (!uniqueInTable.empty()) {
         const Table* targetTbl = db->getTable(uniqueInTable);
         if (targetTbl && !targetTbl->view("source_code", Value(checkCode)).empty()) {
-            return OperationResult{
-                false,
-                "Đợt kiểm kho [" + checkCode + "] đã được tạo " + docLabelVi + " trước đó.",
-                0
-            };
+            return OperationResult{false, "Đợt kiểm kho [" + checkCode + "] đã được tạo " + docLabelVi + " trước đó.", 0};
         }
     }
 
-    const Table* cqTbl = db->getTable("inventory_check_quantity");
-    if (cqTbl) {
+    if (const Table* cqTbl = db->getTable("inventory_check_quantity")) {
         int chkId = getInt(chkRec, "check_id", 0);
         HashMap<int, bool> allowedPids;
         for (const auto& cq : cqTbl->view("check_id", Value(chkId))) {
@@ -600,26 +430,19 @@ inline OperationResult validateCheckProductScope(
             if (!allowedPids.contains(productIds[i])) {
                 return OperationResult{
                     false,
-                    "Sản phẩm [" + getProductCodeLabel(db, productIds[i]) +
-                        "] không thuộc phạm vi đợt kiểm kho " + checkCode + ".",
+                    "Sản phẩm [" + getProductCodeLabel(db, productIds[i]) + "] không thuộc phạm vi đợt kiểm kho " + checkCode + ".",
                     0
                 };
             }
         }
     }
-
     return OperationResult{true, "", 0};
 }
 
 /// Inserts an immutable unit status transition entry into `status_history`.
 inline OperationResult logStatusHistory(
-    Database* db,
-    int unitId,
-    const Value& oldStatus,
-    const std::string& currStatus,
-    int txId,
-    const std::string& type,
-    const std::string& dateStr = ""
+    Database* db, int unitId, const Value& oldStatus, const std::string& currStatus,
+    int txId, const std::string& type, const std::string& dateStr = ""
 ) {
     Record hRec;
     hRec.set("unit_id", unitId);
@@ -632,115 +455,81 @@ inline OperationResult logStatusHistory(
 }
 
 /**
- * @brief Creates an `ADJUSTMENT_IN` or `ADJUSTMENT_OUT` order skeleton: order header,
- *        order detail lines, single logistics batch (`-D01`/`-S01`), and batch detail lines.
- * @note Must be called inside an already-open transaction (managed by caller's `TxGuard`).
- *       Shared by `UserCreate::createAndReceiveAdjustmentInbound` and
- *       `UserUpdate::createAndDispatchAdjustmentOutbound`.
- * @param outLogisticsId Outputs the created `delivery_id` or `shipment_id`.
- * @param outOrderCode Outputs the generated order code (`IN-ADJ-xxxxxx` or `OUT-ADJ-xxxxxx`).
+ * @brief Creates an `ADJUSTMENT_IN` / `ADJUSTMENT_OUT` order header, detail lines,
+ *        single logistics batch (`-D01`/`-S01`), and batch details inside an open `TxGuard`.
  */
 inline OperationResult createAdjustmentOrderSkeleton(
-    Database* db,
-    bool isInbound,
-    const std::string& checkCode,
-    const std::string& orderDate,
-    const Vector<int>& orderedPids,
-    const HashMap<int, int>& qtyByPid,
-    const std::string& note,
-    int& outLogisticsId,
-    std::string& outOrderCode
+    Database* db, bool isInbound, const std::string& checkCode, const std::string& orderDate,
+    const Vector<int>& orderedPids, const HashMap<int, int>& qtyByPid, const std::string& note,
+    int& outLogisticsId, std::string& outOrderCode
 ) {
+    struct AdjMeta {
+        const char *orderTbl, *orderDetTbl, *orderCodeCol, *orderFkCol, *orderType, *typeTbl, *prefix, *nextNoCol;
+        const char *logTbl, *logCodeCol, *logDateCol, *logSuffix, *logDetTbl, *logFkCol;
+    };
+    const AdjMeta m = isInbound
+        ? AdjMeta{"inbound_transaction", "inbound_detail", "inbound_code", "inbound_transaction_id",
+                  "ADJUSTMENT_IN", "inbound_type", "IN-", "next_delivery_no",
+                  "delivery", "delivery_code", "delivery_at", "-D01", "delivery_detail", "delivery_id"}
+        : AdjMeta{"outbound_transaction", "outbound_detail", "outbound_code", "outbound_transaction_id",
+                  "ADJUSTMENT_OUT", "outbound_type", "OUT-", "next_ship_no",
+                  "shipment", "shipment_code", "ship_at", "-S01", "shipment_detail", "shipment_id"};
+
     outLogisticsId = 0;
     outOrderCode.clear();
+    const Table* orderTbl = db->getTable(m.orderTbl);
+    const Table* logTbl = db->getTable(m.logTbl);
+    if (!orderTbl || !logTbl) return OperationResult{false, "Dữ liệu đơn điều chỉnh không đầy đủ.", 0};
 
-    const char* orderTblName = isInbound ? "inbound_transaction" : "outbound_transaction";
-    const char* orderDetTblName = isInbound ? "inbound_detail" : "outbound_detail";
-    const char* orderCodeCol = isInbound ? "inbound_code" : "outbound_code";
-    const char* orderFkCol = isInbound ? "inbound_transaction_id" : "outbound_transaction_id";
-    const char* orderType = isInbound ? "ADJUSTMENT_IN" : "ADJUSTMENT_OUT";
-    const char* nextNoCol = isInbound ? "next_delivery_no" : "next_ship_no";
-    const char* logTblName = isInbound ? "delivery" : "shipment";
-    const char* logCodeCol = isInbound ? "delivery_code" : "shipment_code";
-    const char* logDateCol = isInbound ? "delivery_at" : "ship_at";
-    const char* logSuffix = isInbound ? "-D01" : "-S01";
-    const char* logDetTblName = isInbound ? "delivery_detail" : "shipment_detail";
-    const char* logFkCol = isInbound ? "delivery_id" : "shipment_id";
-    const char* logPkCol = isInbound ? "delivery_id" : "shipment_id";
-
-    const Table* orderTbl = db->getTable(orderTblName);
-    const Table* logTbl = db->getTable(logTblName);
-    if (!orderTbl || !logTbl) {
-        return OperationResult{false, "Dữ liệu đơn điều chỉnh không đầy đủ.", 0};
-    }
-
-    OperationResult codeRes = consumeNextCode(
-        db,
-        isInbound ? "inbound_type" : "outbound_type",
-        "type", orderType, "code",
-        orderTblName, orderCodeCol,
-        isInbound ? "IN-" : "OUT-", "ADJ",
-        outOrderCode
+    OperationResult codeRes = allocateCode(
+        db, m.typeTbl, "type", m.orderType, "code", m.orderTbl, m.orderCodeCol, m.prefix, "ADJ", outOrderCode, true
     );
     if (!codeRes) return codeRes;
-    std::string logCode = outOrderCode + logSuffix;
 
     Record orderRec;
-    orderRec.set(orderCodeCol, outOrderCode);
+    orderRec.set(m.orderCodeCol, outOrderCode);
     orderRec.set("customer_id", Value{});
     orderRec.set("source_code", checkCode);
     orderRec.set("order_at", orderDate);
-    orderRec.set("type", std::string(orderType));
+    orderRec.set("type", std::string(m.orderType));
     orderRec.set("status", std::string("PENDING"));
-    orderRec.set(nextNoCol, 2);
+    orderRec.set(m.nextNoCol, 2);
     orderRec.set("note", note);
+    if (OperationResult r1 = db->insertRecord(m.orderTbl, orderRec); !r1) return r1;
 
-    OperationResult r1 = db->insertRecord(orderTblName, orderRec);
-    if (!r1) return r1;
-
-    int orderId = findIdByUniqueCol(orderTbl, orderCodeCol, Value(outOrderCode), isInbound ? "inbound_transaction_id" : "");
+    int orderId = findIdByUniqueCol(orderTbl, m.orderCodeCol, Value(outOrderCode));
     if (orderId <= 0) {
         return OperationResult{false, isInbound ? "Không thể truy xuất ID đơn nhập điều chỉnh vừa tạo." : "Không thể truy xuất ID đơn xuất điều chỉnh vừa tạo.", 0};
     }
 
-    for (size_t i = 0; i < orderedPids.size(); ++i) {
-        int pid = orderedPids[i];
-        Record det;
-        det.set(orderFkCol, orderId);
-        det.set("product_id", pid);
-        det.set("ordered_quantity", qtyByPid.contains(pid) ? qtyByPid.get(pid) : 0);
-        det.set("actual_quantity", 0);
-        OperationResult rd = db->insertRecord(orderDetTblName, det);
-        if (!rd) return rd;
-    }
+    auto insertDetails = [&](const char* tbl, const char* fkCol, int fkId, const char* qtyCol) -> OperationResult {
+        for (size_t i = 0; i < orderedPids.size(); ++i) {
+            int pid = orderedPids[i];
+            Record d;
+            d.set(fkCol, fkId);
+            d.set("product_id", pid);
+            d.set(qtyCol, qtyByPid.contains(pid) ? qtyByPid.get(pid) : 0);
+            d.set("actual_quantity", 0);
+            if (OperationResult r = db->insertRecord(tbl, d); !r) return r;
+        }
+        return OperationResult{true, "", 0};
+    };
+    if (OperationResult rd = insertDetails(m.orderDetTbl, m.orderFkCol, orderId, "ordered_quantity"); !rd) return rd;
 
+    std::string logCode = outOrderCode + m.logSuffix;
     Record logRec;
-    logRec.set(logCodeCol, logCode);
-    logRec.set(orderFkCol, orderId);
+    logRec.set(m.logCodeCol, logCode);
+    logRec.set(m.orderFkCol, orderId);
     logRec.set("expected_at", orderDate);
-    logRec.set(logDateCol, Value{});
+    logRec.set(m.logDateCol, Value{});
     logRec.set("status", std::string("PENDING"));
+    if (OperationResult r2 = db->insertRecord(m.logTbl, logRec); !r2) return r2;
 
-    OperationResult r2 = db->insertRecord(logTblName, logRec);
-    if (!r2) return r2;
-
-    outLogisticsId = findIdByUniqueCol(logTbl, logCodeCol, Value(logCode), logPkCol);
+    outLogisticsId = findIdByUniqueCol(logTbl, m.logCodeCol, Value(logCode));
     if (outLogisticsId <= 0) {
         return OperationResult{false, isInbound ? "Không thể truy xuất ID đợt nhận hàng vừa tạo." : "Không thể truy xuất ID đợt xuất hàng vừa tạo.", 0};
     }
-
-    for (size_t i = 0; i < orderedPids.size(); ++i) {
-        int pid = orderedPids[i];
-        Record lDet;
-        lDet.set(logFkCol, outLogisticsId);
-        lDet.set("product_id", pid);
-        lDet.set("received_quantity", qtyByPid.contains(pid) ? qtyByPid.get(pid) : 0);
-        lDet.set("actual_quantity", 0);
-        OperationResult rld = db->insertRecord(logDetTblName, lDet);
-        if (!rld) return rld;
-    }
-
-    return OperationResult{true, "", 0};
+    return insertDetails(m.logDetTbl, m.logFkCol, outLogisticsId, "received_quantity");
 }
 
 } // namespace user_internal

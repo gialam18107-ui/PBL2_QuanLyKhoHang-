@@ -25,7 +25,6 @@ namespace user_update
     using user_internal::readProductStock;
     using user_internal::shiftProductStock;
     using user_internal::checkStockFreeze;
-    using user_internal::checkStockFreezeSingle;
     using user_internal::validateCheckProductScope;
     using user_internal::logStatusHistory;
     using user_internal::createAdjustmentOrderSkeleton;
@@ -441,7 +440,7 @@ namespace user_update
                 bool oldSold = getBool(oldRecord, "is_sold", true);
                 if (oldSold == newSold) continue;
 
-                OperationResult freezeRes = checkStockFreezeSingle(db, recordId, "Tạm khóa thay đổi trạng thái kinh doanh.");
+                OperationResult freezeRes = checkStockFreeze(db, recordId, "Tạm khóa thay đổi trạng thái kinh doanh.");
                 if (!freezeRes) return freezeRes;
 
                 if (!newSold) {
@@ -717,7 +716,7 @@ namespace user_update
             return OperationResult{true, "Trạng thái kinh doanh không thay đổi.", 0};
         }
 
-        OperationResult freezeRes = checkStockFreezeSingle(db, productId, "Tạm khóa thay đổi trạng thái kinh doanh.");
+        OperationResult freezeRes = checkStockFreeze(db, productId, "Tạm khóa thay đổi trạng thái kinh doanh.");
         if (!freezeRes) return freezeRes;
 
         if (!isSold) {
@@ -1160,7 +1159,7 @@ namespace user_update
             return OperationResult{true, "Linh kiện " + serial + " hiện tại đã có trạng thái '" + schema_i18n::statusVi(newStatus) + "'.", 0};
         }
 
-        OperationResult freezeRes = checkStockFreezeSingle(db, productId, "Tạm khóa cập nhật trạng thái linh kiện cho tới khi đợt kiểm kê kết thúc.");
+        OperationResult freezeRes = checkStockFreeze(db, productId, "Tạm khóa cập nhật trạng thái linh kiện cho tới khi đợt kiểm kê kết thúc.");
         if (!freezeRes) return freezeRes;
 
         TxGuard tx(db);
@@ -1743,9 +1742,9 @@ namespace user_update
         }
 
         std::string adjCode;
-        OperationResult codeRes = user_internal::consumeNextCode(
+        OperationResult codeRes = user_internal::allocateCode(
             db, "reason", "reason", "STOCKTAKE_DIFF", "code",
-            "adjustment_movement", "adjust_code", "ADJ-", "STD", adjCode
+            "adjustment_movement", "adjust_code", "ADJ-", "STD", adjCode, true
         );
         if (!codeRes) return codeRes;
 
