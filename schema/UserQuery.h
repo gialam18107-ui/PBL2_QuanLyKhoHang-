@@ -106,9 +106,6 @@ namespace user_query {
 	// Returns true if the specified delivery (`isInbound`) or shipment batch has reached `COMPLETED` status.
 	bool is_logistics_completed(Database *db, const string& logisticsCode, bool isInbound);
 
-	// Collects all units belonging to `productIds` (`unit_id`, `serial`, `product_id`, `status`, `product_name`, `product_code`).
-	void get_candidate_units_for_order(Database *db, const Vector<int>& productIds, Vector<Record>& results);
-
 	// Returns per-product batch allocation progress and current warehouse stock for an inbound/outbound order.
 	// Record keys: `product_id`, `product_code`, `product_name`, `ordered_qty`, `already_allocated_qty`, `remaining_to_allocate`, `current_stock_avail`, `current_stock_wrt`, `current_stock_scrap` (`int`/`string`).
 	void get_logistics_batch_allocation_info(Database* db, int txnId, bool isInbound, Vector<Record>& items);
@@ -184,22 +181,8 @@ namespace user_query {
 	// Returns all `product_id` values declared in the scope of inventory check `checkCode`.
 	void get_check_product_ids(Database* db, const string& checkCode, Vector<int>& productIds);
 
-	// Lists in-warehouse units eligible to shift `fromStatus -> toStatus`, prioritizing discrepancies when `sourceCheckCode` is given.
-	// Record keys: `unit_id` (int), `serial` (string), `status` (string), `is_sold` (bool), `is_discrepancy` (bool).
-	void get_candidate_units_for_adjustment(
-		Database* db, int productId, const string& fromStatus, const string& toStatus,
-		const string& sourceCheckCode, const Vector<string>& excludeList, Vector<Record>& results
-	);
-
 	// Returns unit transitions recorded by adjustment movement `adjustId` (`unit_id`, `product_id`, `product_code`, `product_name`, `serial`, `from_status`, `to_status`).
 	void adjustment_units_history_query(Database* db, int adjustId, Vector<Record>& results);
-
-	// Lists in-warehouse units eligible for dispatch on `productId`, prioritizing missing units when `sourceCheckCode` is given.
-	// Record keys: `unit_id` (int), `serial` (string), `status` (string), `is_sold` (bool), `is_missing_from_check` (bool).
-	void get_candidate_units_for_order_dispatch(
-		Database* db, int productId, const string& sourceCheckCode,
-		const Vector<string>& excludeList, Vector<Record>& results
-	);
 
 	// Retrieves existing reconciliation codes (`inboundCode`, `outboundCode`, `adjustCode`) linked to `checkCode` via `source_code`.
 	// Returns true if at least one consequential adjustment document already exists.
@@ -225,6 +208,28 @@ namespace user_query {
 
 	// Loads all non-empty string values from `columnName` in `tableName` (e.g. `category.category_name`, `brand.brand`).
 	void get_column_values(Database* db, const string& tableName, const string& columnName, Vector<string>& outValues);
+
+	// ========================================================
+	// UNIT-CANDIDATE PICKER & SIMULATION HELPERS
+	// ========================================================
+
+	// Lists in-warehouse units eligible to shift `fromStatus -> toStatus`, prioritizing discrepancies when `sourceCheckCode` is given.
+	// Record keys: `unit_id` (int), `serial` (string), `status` (string), `is_sold` (bool), `is_discrepancy` (bool).
+	void get_candidate_units_for_adjustment(
+		Database* db, int productId, const string& fromStatus, const string& toStatus,
+		const string& sourceCheckCode, const Vector<string>& excludeList, Vector<Record>& results
+	);
+
+	// Lists in-warehouse units eligible for dispatch on `productId`, prioritizing missing units when `sourceCheckCode` is given.
+	// Record keys: `unit_id` (int), `serial` (string), `status` (string), `is_sold` (bool), `is_missing_from_check` (bool).
+	void get_candidate_units_for_order_dispatch(
+		Database* db, int productId, const string& sourceCheckCode,
+		const Vector<string>& excludeList, Vector<Record>& results
+	);
+
+	// Simulation-only helper (used exclusively by `SimulationToolDialog`): collects all units for `productIds`.
+	// Record keys: `unit_id`, `serial`, `product_id`, `status`, `product_name`, `product_code`.
+	void get_candidate_units_for_order(Database *db, const Vector<int>& productIds, Vector<Record>& results);
 }
 
 #endif // USERQUERY_H

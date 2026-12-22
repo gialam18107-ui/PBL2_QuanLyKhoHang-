@@ -1017,31 +1017,6 @@ bool is_logistics_completed(Database *db, const string &logisticsCode, bool isIn
 	return (st == "COMPLETED" || st == "completed" || st == "Completed");
 }
 
-void get_candidate_units_for_order(Database *db, const Vector<int> &productIds, Vector<Record> &results) {
-	results.clear();
-	if (!db || productIds.empty()) return;
-	const Table *uTable = db->getTable("unit_inventory");
-	const Table *pTable = db->getTable("product");
-	if (!uTable || !pTable) return;
-
-	for (size_t i = 0; i < productIds.size(); ++i) {
-		int pid = productIds[i];
-		const Record *pRec = pTable->getRecordById(pid);
-		for (const auto &uRow : uTable->view("product_id", Value(pid))) {
-			Record r;
-			r.set("unit_id", uRow.get("unit_id"));
-			r.set("serial", uRow.get("serial"));
-			r.set("product_id", Value(pid));
-			r.set("status", uRow.get("status"));
-			if (pRec) {
-				r.set("product_name", pRec->get("product_name"));
-				r.set("product_code", pRec->get("product_code"));
-			}
-			results.push_back(std::move(r));
-		}
-	}
-}
-
 void get_logistics_batch_allocation_info(Database *db, int txnId, bool isInbound, Vector<Record> &items) {
 	items.clear();
 	if (!db || txnId <= 0) return;
@@ -1451,61 +1426,6 @@ void get_check_product_ids(Database *db, const string &checkCode, Vector<int> &p
 	}
 }
 
-void get_candidate_units_for_adjustment(Database *db, int productId, const string &fromStatus,
-	const string &toStatus, const string &sourceCheckCode, const Vector<string> &excludeList, Vector<Record> &results) {
-	results.clear();
-	if (!db || productId <= 0) return;
-	const Table *unitTable = db->getTable("unit_inventory");
-	if (!unitTable) return;
-
-	HashMap<string, bool> exMap = buildExcludeMap(excludeList);
-	bool hasChkFilter = (!sourceCheckCode.empty() && sourceCheckCode.rfind("CHK-", 0) == 0);
-	HashMap<string, bool> chkDiscrepancySerials;
-
-	if (hasChkFilter) {
-		int chkId = valueIntOr(findFirstValue(db->getTable("inventory_check"), "check_code", Value(sourceCheckCode), "check_id"), 0);
-		const Table *chkUnitTbl = db->getTable("inventory_check_unit");
-		if (chkId > 0 && chkUnitTbl) {
-			HashMap<int, int> qIdToPid = buildCheckQtyToProductMap(db->getTable("inventory_check_quantity"), chkId);
-			for (const auto &cu : chkUnitTbl->view("check_id", Value(chkId))) {
-				int pid = getInt(cu, "product_id");
-				if (pid == 0) {
-					int qid = getInt(cu, "check_quantity_id");
-					if (qIdToPid.has(qid)) pid = qIdToPid[qid];
-				}
-				string sn = getValStr(cu, "serial");
-				if (pid == productId && getValStr(cu, "system_status") == fromStatus &&
-				    getValStr(cu, "scanned_status") == toStatus && !sn.empty() && !exMap.has(sn)) {
-					for (const auto &uRec : unitTable->view("serial", Value(sn))) {
-						if (!getBool(uRec, "is_sold", false) && getInt(uRec, "product_id") == productId && getValStr(uRec, "status") == fromStatus) {
-							chkDiscrepancySerials[sn] = true;
-						}
-						break;
-					}
-				}
-			}
-		}
-	}
-
-	for (const auto &r : unitTable->view("product_id", Value(productId))) {
-		string sn = getValStr(r, "serial");
-		string st = getValStr(r, "status");
-		bool isSold = getBool(r, "is_sold", false);
-		if (isSold || st == "OUT" || exMap.has(sn) || st != fromStatus) continue;
-
-		bool isDiscrepancyCandidate = hasChkFilter && chkDiscrepancySerials.has(sn);
-		if (hasChkFilter && !chkDiscrepancySerials.empty() && !isDiscrepancyCandidate) continue;
-
-		Record outRec;
-		outRec.set("unit_id", getInt(r, "unit_id"));
-		outRec.set("serial", sn);
-		outRec.set("status", st);
-		outRec.set("is_sold", isSold);
-		outRec.set("is_discrepancy", isDiscrepancyCandidate);
-		results.push_back(std::move(outRec));
-	}
-}
-
 void adjustment_units_history_query(Database *db, int adjustId, Vector<Record> &results) {
 	results.clear();
 	if (!db || adjustId <= 0) return;
@@ -1531,65 +1451,6 @@ void adjustment_units_history_query(Database *db, int adjustId, Vector<Record> &
 		eu.set("from_status", getValStr(r, "old_status"));
 		eu.set("to_status", getValStr(r, "curr_status"));
 		results.push_back(std::move(eu));
-	}
-}
-
-void get_candidate_units_for_order_dispatch(Database *db, int productId, const string &sourceCheckCode,
-	const Vector<string> &excludeList, Vector<Record> &results) {
-	results.clear();
-	if (!db || productId <= 0) return;
-	const Table *unitTable = db->getTable("unit_inventory");
-	if (!unitTable) return;
-
-	HashMap<string, bool> exMap = buildExcludeMap(excludeList);
-	bool hasChkFilter = (!sourceCheckCode.empty() && sourceCheckCode.rfind("CHK-", 0) == 0);
-	HashMap<string, bool> chkMissingSerials;
-
-	if (hasChkFilter) {
-		int chkId = valueIntOr(findFirstValue(db->getTable("inventory_check"), "check_code", Value(sourceCheckCode), "check_id"), 0);
-		const Table *chkUnitTbl = db->getTable("inventory_check_unit");
-		if (chkId > 0 && chkUnitTbl) {
-			HashMap<int, int> qIdToPid = buildCheckQtyToProductMap(db->getTable("inventory_check_quantity"), chkId);
-			for (const auto &cu : chkUnitTbl->view("check_id", Value(chkId))) {
-				int pid = getInt(cu, "product_id");
-				if (pid == 0) {
-					int qid = getInt(cu, "check_quantity_id");
-					if (qIdToPid.has(qid)) pid = qIdToPid[qid];
-				}
-				string sysSt = getValStr(cu, "system_status");
-				string scanSt = getValStr(cu, "scanned_status");
-				string sn = getValStr(cu, "serial");
-
-				bool isMissing = (!sysSt.empty() && sysSt != "NULL" && sysSt != "OUT") &&
-				                 (scanSt.empty() || scanSt == "NULL" || scanSt == "OUT" || scanSt == "MISSING" || scanSt == "UNCHECKED");
-				if (isMissing && pid == productId && !sn.empty() && !exMap.has(sn)) {
-					for (const auto &uRec : unitTable->view("serial", Value(sn))) {
-						if (!getBool(uRec, "is_sold", false) && getInt(uRec, "product_id") == productId && getValStr(uRec, "status") != "OUT") {
-							chkMissingSerials[sn] = true;
-						}
-						break;
-					}
-				}
-			}
-		}
-	}
-
-	for (const auto &r : unitTable->view("product_id", Value(productId))) {
-		string sn = getValStr(r, "serial");
-		string st = getValStr(r, "status");
-		bool isSold = getBool(r, "is_sold", false);
-		if (isSold || st == "OUT" || exMap.has(sn)) continue;
-
-		bool isMissingCandidate = hasChkFilter && chkMissingSerials.has(sn);
-		if (hasChkFilter && !chkMissingSerials.empty() && !isMissingCandidate) continue;
-
-		Record outRec;
-		outRec.set("unit_id", getInt(r, "unit_id"));
-		outRec.set("serial", sn);
-		outRec.set("status", st);
-		outRec.set("is_sold", isSold);
-		outRec.set("is_missing_from_check", isMissingCandidate);
-		results.push_back(std::move(outRec));
 	}
 }
 
@@ -1712,6 +1573,150 @@ void get_column_values(Database *db, const string &tableName, const string &colu
 	for (const auto &r : tbl->view()) {
 		string val = getValStr(r, columnName);
 		if (!val.empty()) outValues.push_back(val);
+	}
+}
+
+// ============================================================
+// UNIT-CANDIDATE PICKER & SIMULATION HELPERS
+// ============================================================
+
+void get_candidate_units_for_adjustment(Database *db, int productId, const string &fromStatus,
+	const string &toStatus, const string &sourceCheckCode, const Vector<string> &excludeList, Vector<Record> &results) {
+	results.clear();
+	if (!db || productId <= 0) return;
+	const Table *unitTable = db->getTable("unit_inventory");
+	if (!unitTable) return;
+
+	HashMap<string, bool> exMap = buildExcludeMap(excludeList);
+	bool hasChkFilter = (!sourceCheckCode.empty() && sourceCheckCode.rfind("CHK-", 0) == 0);
+	HashMap<string, bool> chkDiscrepancySerials;
+
+	if (hasChkFilter) {
+		int chkId = valueIntOr(findFirstValue(db->getTable("inventory_check"), "check_code", Value(sourceCheckCode), "check_id"), 0);
+		const Table *chkUnitTbl = db->getTable("inventory_check_unit");
+		if (chkId > 0 && chkUnitTbl) {
+			HashMap<int, int> qIdToPid = buildCheckQtyToProductMap(db->getTable("inventory_check_quantity"), chkId);
+			for (const auto &cu : chkUnitTbl->view("check_id", Value(chkId))) {
+				int pid = getInt(cu, "product_id");
+				if (pid == 0) {
+					int qid = getInt(cu, "check_quantity_id");
+					if (qIdToPid.has(qid)) pid = qIdToPid[qid];
+				}
+				string sn = getValStr(cu, "serial");
+				if (pid == productId && getValStr(cu, "system_status") == fromStatus &&
+				    getValStr(cu, "scanned_status") == toStatus && !sn.empty() && !exMap.has(sn)) {
+					for (const auto &uRec : unitTable->view("serial", Value(sn))) {
+						if (!getBool(uRec, "is_sold", false) && getInt(uRec, "product_id") == productId && getValStr(uRec, "status") == fromStatus) {
+							chkDiscrepancySerials[sn] = true;
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	for (const auto &r : unitTable->view("product_id", Value(productId))) {
+		string sn = getValStr(r, "serial");
+		string st = getValStr(r, "status");
+		bool isSold = getBool(r, "is_sold", false);
+		if (isSold || st == "OUT" || exMap.has(sn) || st != fromStatus) continue;
+
+		bool isDiscrepancyCandidate = hasChkFilter && chkDiscrepancySerials.has(sn);
+		if (hasChkFilter && !chkDiscrepancySerials.empty() && !isDiscrepancyCandidate) continue;
+
+		Record outRec;
+		outRec.set("unit_id", getInt(r, "unit_id"));
+		outRec.set("serial", sn);
+		outRec.set("status", st);
+		outRec.set("is_sold", isSold);
+		outRec.set("is_discrepancy", isDiscrepancyCandidate);
+		results.push_back(std::move(outRec));
+	}
+}
+
+void get_candidate_units_for_order_dispatch(Database *db, int productId, const string &sourceCheckCode,
+	const Vector<string> &excludeList, Vector<Record> &results) {
+	results.clear();
+	if (!db || productId <= 0) return;
+	const Table *unitTable = db->getTable("unit_inventory");
+	if (!unitTable) return;
+
+	HashMap<string, bool> exMap = buildExcludeMap(excludeList);
+	bool hasChkFilter = (!sourceCheckCode.empty() && sourceCheckCode.rfind("CHK-", 0) == 0);
+	HashMap<string, bool> chkMissingSerials;
+
+	if (hasChkFilter) {
+		int chkId = valueIntOr(findFirstValue(db->getTable("inventory_check"), "check_code", Value(sourceCheckCode), "check_id"), 0);
+		const Table *chkUnitTbl = db->getTable("inventory_check_unit");
+		if (chkId > 0 && chkUnitTbl) {
+			HashMap<int, int> qIdToPid = buildCheckQtyToProductMap(db->getTable("inventory_check_quantity"), chkId);
+			for (const auto &cu : chkUnitTbl->view("check_id", Value(chkId))) {
+				int pid = getInt(cu, "product_id");
+				if (pid == 0) {
+					int qid = getInt(cu, "check_quantity_id");
+					if (qIdToPid.has(qid)) pid = qIdToPid[qid];
+				}
+				string sysSt = getValStr(cu, "system_status");
+				string scanSt = getValStr(cu, "scanned_status");
+				string sn = getValStr(cu, "serial");
+
+				bool isMissing = (!sysSt.empty() && sysSt != "NULL" && sysSt != "OUT") &&
+				                 (scanSt.empty() || scanSt == "NULL" || scanSt == "OUT" || scanSt == "MISSING" || scanSt == "UNCHECKED");
+				if (isMissing && pid == productId && !sn.empty() && !exMap.has(sn)) {
+					for (const auto &uRec : unitTable->view("serial", Value(sn))) {
+						if (!getBool(uRec, "is_sold", false) && getInt(uRec, "product_id") == productId && getValStr(uRec, "status") != "OUT") {
+							chkMissingSerials[sn] = true;
+						}
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	for (const auto &r : unitTable->view("product_id", Value(productId))) {
+		string sn = getValStr(r, "serial");
+		string st = getValStr(r, "status");
+		bool isSold = getBool(r, "is_sold", false);
+		if (isSold || st == "OUT" || exMap.has(sn)) continue;
+
+		bool isMissingCandidate = hasChkFilter && chkMissingSerials.has(sn);
+		if (hasChkFilter && !chkMissingSerials.empty() && !isMissingCandidate) continue;
+
+		Record outRec;
+		outRec.set("unit_id", getInt(r, "unit_id"));
+		outRec.set("serial", sn);
+		outRec.set("status", st);
+		outRec.set("is_sold", isSold);
+		outRec.set("is_missing_from_check", isMissingCandidate);
+		results.push_back(std::move(outRec));
+	}
+}
+
+// Simulation-only helper (used exclusively by SimulationToolDialog)
+void get_candidate_units_for_order(Database *db, const Vector<int> &productIds, Vector<Record> &results) {
+	results.clear();
+	if (!db || productIds.empty()) return;
+	const Table *uTable = db->getTable("unit_inventory");
+	const Table *pTable = db->getTable("product");
+	if (!uTable || !pTable) return;
+
+	for (size_t i = 0; i < productIds.size(); ++i) {
+		int pid = productIds[i];
+		const Record *pRec = pTable->getRecordById(pid);
+		for (const auto &uRow : uTable->view("product_id", Value(pid))) {
+			Record r;
+			r.set("unit_id", uRow.get("unit_id"));
+			r.set("serial", uRow.get("serial"));
+			r.set("product_id", Value(pid));
+			r.set("status", uRow.get("status"));
+			if (pRec) {
+				r.set("product_name", pRec->get("product_name"));
+				r.set("product_code", pRec->get("product_code"));
+			}
+			results.push_back(std::move(r));
+		}
 	}
 }
 
