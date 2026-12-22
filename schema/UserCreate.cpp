@@ -18,7 +18,8 @@ namespace user_create
     using user_internal::toUpperAscii;
     using user_internal::formatSeqCode;
     using user_internal::extractMaxSequence;
-    using user_internal::extractMaxSuffixSequence;
+    using user_internal::previewNextCode;
+    using user_internal::consumeNextCode;
     using user_internal::findIdByUniqueCol;
     using user_internal::getProductCodeLabel;
     using user_internal::isInternalUnitStatus;
@@ -56,7 +57,7 @@ namespace user_create
             int& outSeq
         ) {
             const Table* custTable = db->getTable("customer");
-            outSeq = extractMaxSequence(custTable, "customer_code", prefix, prefix.size()) + 1;
+            outSeq = extractMaxSequence(custTable, "customer_code", prefix) + 1;
             outCustCode = formatSeqCode(prefix, outSeq, 7);
 
             Record rCust;
@@ -140,21 +141,6 @@ namespace user_create
                 "Tạo đơn xuất kho và đợt xuất hàng thành công! Mã: ",
                 "Tạo đơn xuất kho và các đợt xuất hàng thành công! Mã: "
             };
-        }
-
-        std::string resolveOrderTypeCode(bool isInbound, const std::string& orderType)
-        {
-            if (isInbound) {
-                if (orderType == "CUSTOMER_RETURN" || orderType == "CRT") return "CRT";
-                if (orderType == "ADJUSTMENT_IN" || orderType == "ADJ") return "ADJ";
-                if (orderType == "WARRANTY_CHECKING" || orderType == "WCK") return "WCK";
-                if (orderType == "WARRANTY_REPLACEMENT" || orderType == "WRP") return "WRP";
-                return "PUR";
-            }
-            if (orderType == "ADJUSTMENT_OUT" || orderType == "ADJ") return "ADJ";
-            if (orderType == "WARRANTY_RETURN" || orderType == "WRT") return "WRT";
-            if (orderType == "WARRANTY_REPLACEMENT_TO_CUSTOMER" || orderType == "WRC") return "WRC";
-            return "SEL";
         }
 
         OperationResult createOrderWithBatchesInternal(
@@ -317,14 +303,21 @@ namespace user_create
                 };
             }
 
-            std::string prefix = std::string(spec.txnPrefix) + resolveOrderTypeCode(isInbound, orderType) + "-";
-            int newSeq = extractMaxSequence(txnTable, spec.txnCodeCol, prefix, prefix.size()) + 1;
-            std::string orderCode = formatSeqCode(prefix, newSeq, 6);
-
             TxGuard tx(db);
             if (!tx.begin()) {
                 return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
             }
+
+            std::string orderCode;
+            OperationResult codeRes = consumeNextCode(
+                db,
+                isInbound ? "inbound_type" : "outbound_type",
+                "type", orderType, "code",
+                spec.txnTable, spec.txnCodeCol,
+                spec.txnPrefix, isInbound ? "PUR" : "SEL",
+                orderCode
+            );
+            if (!codeRes) return codeRes;
 
             Record txnRec;
             txnRec.set(spec.txnCodeCol, orderCode);
@@ -1249,30 +1242,12 @@ namespace user_create
 
     std::string generateUniqueCheckCode(Database* db, const std::string& checkType)
     {
-        int maxSeq = extractMaxSuffixSequence(db ? db->getTable("inventory_check") : nullptr, "check_code");
-        return formatSeqCode("CHK-" + checkType + "-", maxSeq + 1, 6);
+        return previewNextCode(db, "check_type", "check_type", checkType, "", "inventory_check", "check_code", "CHK-", checkType);
     }
 
     std::string generateUniqueAdjustCode(Database* db, const std::string& reason)
     {
-        std::string rCode = "STD";
-        if (reason == "DAMAGED" || reason == "DMG") rCode = "DMG";
-        else if (reason == "OTHER" || reason == "OTH") rCode = "OTH";
-        else if (reason == "STOCKTAKE_DIFF" || reason == "STD") rCode = "STD";
-        else if (db) {
-            if (const Table* rsnTbl = db->getTable("reason")) {
-                for (const auto& r : rsnTbl->view()) {
-                    if (getStr(r, "reason") == reason) {
-                        std::string c = getStr(r, "code");
-                        if (!c.empty()) rCode = c;
-                        break;
-                    }
-                }
-            }
-        }
-
-        int maxSeq = extractMaxSuffixSequence(db ? db->getTable("adjustment_movement") : nullptr, "adjust_code");
-        return formatSeqCode("ADJ-" + rCode + "-", maxSeq + 1, 6);
+        return previewNextCode(db, "reason", "reason", reason, "code", "adjustment_movement", "adjust_code", "ADJ-", "STD");
     }
 
     OperationResult createInventoryCheck(
@@ -1314,7 +1289,12 @@ namespace user_create
             return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
-        std::string checkCode = generateUniqueCheckCode(db, checkType);
+        std::string checkCode;
+        OperationResult codeRes = consumeNextCode(
+            db, "check_type", "check_type", checkType, "",
+            "inventory_check", "check_code", "CHK-", checkType, checkCode
+        );
+        if (!codeRes) return codeRes;
         Record chkRec;
         chkRec.set("check_code", checkCode);
         chkRec.set("check_type", checkType);
@@ -1464,7 +1444,12 @@ namespace user_create
             return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
-        std::string adjCode = generateUniqueAdjustCode(db, reason);
+        std::string adjCode;
+        OperationResult codeRes = consumeNextCode(
+            db, "reason", "reason", reason, "code",
+            "adjustment_movement", "adjust_code", "ADJ-", "STD", adjCode
+        );
+        if (!codeRes) return codeRes;
         Record adjRec;
         adjRec.set("adjust_code", adjCode);
         adjRec.set("source_code", nullableStr(sourceCheckCode));

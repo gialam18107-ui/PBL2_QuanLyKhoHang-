@@ -1737,12 +1737,17 @@ namespace user_update
         OperationResult freezeRes = checkStockFreeze(db, orderedPids, "Tạm khóa điều chỉnh trạng thái cho tới khi đợt kiểm kê kết thúc.");
         if (!freezeRes) return freezeRes;
 
-        std::string adjCode = user_create::generateUniqueAdjustCode(db, "STOCKTAKE_DIFF");
-
         TxGuard tx(db);
         if (!tx.begin()) {
             return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
+
+        std::string adjCode;
+        OperationResult codeRes = user_internal::consumeNextCode(
+            db, "reason", "reason", "STOCKTAKE_DIFF", "code",
+            "adjustment_movement", "adjust_code", "ADJ-", "STD", adjCode
+        );
+        if (!codeRes) return codeRes;
 
         Record adjRec;
         adjRec.set("adjust_code", adjCode);

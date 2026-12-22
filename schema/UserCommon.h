@@ -204,11 +204,11 @@ inline std::string formatSeqCode(const std::string& prefix, int seq, int width) 
 
 /**
  * @brief Finds the maximum numeric sequence among codes starting with `prefix`.
- * `numOffset` is the index where the digits start (typically `prefix.size()`).
- * Example: `prefix = "IN-PUR-"`, `numOffset = 7`, `"IN-PUR-000015"` -> `15`.
+ * Used for `customer_code` (`"IN-"` / `"BS-"`), where no single lookup row stores `next_code_no`.
  */
-inline int extractMaxSequence(const Table* tbl, const std::string& col, const std::string& prefix, size_t numOffset) {
+inline int extractMaxSequence(const Table* tbl, const std::string& col, const std::string& prefix) {
     if (!tbl) return 0;
+    const size_t numOffset = prefix.size();
     int maxSeq = 0;
     for (const Record& r : tbl->view()) {
         std::string code = getStr(r, col);
@@ -223,23 +223,124 @@ inline int extractMaxSequence(const Table* tbl, const std::string& col, const st
 }
 
 /**
- * @brief Finds the maximum numeric sequence parsed after the last `'-'` character.
- * Used for inventory check codes (`CHK-UNIT-000001`) and adjustment codes (`ADJ-STD-000001`).
+ * @brief Reads a lookup row's PK, short code, and `next_code_no` without mutating the DB.
+ * Matches `typeCol == typeVal` first, then falls back to `codeCol == typeVal` so short aliases
+ * like `"PUR"`, `"ADJ"`, or `"DMG"` are also accepted.
  */
-inline int extractMaxSuffixSequence(const Table* tbl, const std::string& col) {
-    if (!tbl) return 0;
-    int maxSeq = 0;
-    for (const Record& r : tbl->view()) {
-        std::string code = getStr(r, col);
-        size_t pos = code.rfind('-');
-        if (pos != std::string::npos && pos + 1 < code.length()) {
-            try {
-                int seq = std::stoi(code.substr(pos + 1));
-                if (seq > maxSeq) maxSeq = seq;
-            } catch (...) {}
+inline bool peekNextCodeInfo(
+    Database* db,
+    const std::string& lookupTblName,
+    const std::string& typeCol,
+    const std::string& typeVal,
+    const std::string& codeCol,
+    int& outRowId,
+    std::string& outShortCode,
+    int& outSeq
+) {
+    outRowId = 0;
+    outShortCode.clear();
+    outSeq = 1;
+    const Table* tbl = db ? db->getTable(lookupTblName) : nullptr;
+    if (!tbl) return false;
+
+    const std::string pkCol = tbl->getPrimaryKeyColumn();
+    const Record* matched = nullptr;
+    Record fallbackCopy;
+
+    for (const auto& r : tbl->view()) {
+        if (getStr(r, typeCol) == typeVal) {
+            fallbackCopy = r;
+            matched = &fallbackCopy;
+            break;
+        }
+        if (!codeCol.empty() && getStr(r, codeCol) == typeVal && !matched) {
+            fallbackCopy = r;
+            matched = &fallbackCopy;
         }
     }
-    return maxSeq;
+    if (!matched) return false;
+
+    outRowId = getInt(*matched, pkCol, 0);
+    outShortCode = (!codeCol.empty() && !getStr(*matched, codeCol).empty()) ? getStr(*matched, codeCol) : typeVal;
+    outSeq = std::max(1, getInt(*matched, "next_code_no", 1));
+    return true;
+}
+
+/**
+ * @brief Starts at `startSeq` and advances until `fullPrefix + zeroPad(seq, 6)` is unused.
+ * Takes O(1) (one Hash lookup) when `next_code_no` is synced, and stays collision-proof if stale.
+ */
+inline int resolveNextUniqueSeq(
+    const Table* targetTbl,
+    const std::string& targetCodeCol,
+    const std::string& fullPrefix,
+    int startSeq
+) {
+    int seq = std::max(1, startSeq);
+    if (!targetTbl) return seq;
+    while (targetTbl->contains(targetCodeCol, Value(formatSeqCode(fullPrefix, seq, 6)))) {
+        ++seq;
+    }
+    return seq;
+}
+
+/// Previews the next formatted code from a master lookup table without incrementing `next_code_no`.
+inline std::string previewNextCode(
+    Database* db,
+    const std::string& lookupTblName,
+    const std::string& typeCol,
+    const std::string& typeVal,
+    const std::string& codeCol,
+    const std::string& targetTblName,
+    const std::string& targetCodeCol,
+    const std::string& outerPrefix,
+    const std::string& fallbackShortCode
+) {
+    int rowId = 0;
+    std::string shortCode;
+    int startSeq = 1;
+    if (!peekNextCodeInfo(db, lookupTblName, typeCol, typeVal, codeCol, rowId, shortCode, startSeq)) {
+        shortCode = fallbackShortCode;
+    }
+    std::string fullPrefix = outerPrefix + shortCode + "-";
+    int seq = resolveNextUniqueSeq(db ? db->getTable(targetTblName) : nullptr, targetCodeCol, fullPrefix, startSeq);
+    return formatSeqCode(fullPrefix, seq, 6);
+}
+
+/**
+ * @brief Allocates the next formatted code from a master lookup table and bumps `next_code_no = seq + 1`.
+ * @note Must be called inside the caller's active `TxGuard` so rollback reverts `next_code_no`.
+ */
+inline OperationResult consumeNextCode(
+    Database* db,
+    const std::string& lookupTblName,
+    const std::string& typeCol,
+    const std::string& typeVal,
+    const std::string& codeCol,
+    const std::string& targetTblName,
+    const std::string& targetCodeCol,
+    const std::string& outerPrefix,
+    const std::string& fallbackShortCode,
+    std::string& outCode
+) {
+    outCode.clear();
+    int rowId = 0;
+    std::string shortCode;
+    int startSeq = 1;
+    bool found = peekNextCodeInfo(db, lookupTblName, typeCol, typeVal, codeCol, rowId, shortCode, startSeq);
+    if (!found) shortCode = fallbackShortCode;
+
+    std::string fullPrefix = outerPrefix + shortCode + "-";
+    int seq = resolveNextUniqueSeq(db ? db->getTable(targetTblName) : nullptr, targetCodeCol, fullPrefix, startSeq);
+    outCode = formatSeqCode(fullPrefix, seq, 6);
+
+    if (found && rowId > 0) {
+        Record upd;
+        upd.set("next_code_no", seq + 1);
+        OperationResult rUp = db->update(lookupTblName, rowId, upd);
+        if (!rUp) return rUp;
+    }
+    return OperationResult{true, "", 0};
 }
 
 // ========================================================
@@ -286,9 +387,9 @@ inline int getOutboundTxnId(const Record& r) {
 }
 
 /**
- * @brief Looks up the primary key of the first record matching `matchCol == matchVal` via index.
- * Defaults to `tbl->getPrimaryKeyColumn()` when `pkCol` is empty.
- * Falls back to `getOutboundTxnId` for compatibility with `outbound_transaction`.
+ * @brief Reverse-looks up the auto-increment primary key (ID) of a record using a unique column
+ *        (e.g. `product_code`, `inbound_code`, `serial`) right after `insertRecord`.
+ * Returns `0` if not found. Defaults to `tbl->getPrimaryKeyColumn()` when `pkCol` is empty.
  */
 inline int findIdByUniqueCol(const Table* tbl, const std::string& matchCol, const Value& matchVal, const std::string& pkCol = "") {
     if (!tbl) return 0;
@@ -557,7 +658,6 @@ inline OperationResult createAdjustmentOrderSkeleton(
     const char* orderDetTblName = isInbound ? "inbound_detail" : "outbound_detail";
     const char* orderCodeCol = isInbound ? "inbound_code" : "outbound_code";
     const char* orderFkCol = isInbound ? "inbound_transaction_id" : "outbound_transaction_id";
-    const char* orderPrefix = isInbound ? "IN-ADJ-" : "OUT-ADJ-";
     const char* orderType = isInbound ? "ADJUSTMENT_IN" : "ADJUSTMENT_OUT";
     const char* nextNoCol = isInbound ? "next_delivery_no" : "next_ship_no";
     const char* logTblName = isInbound ? "delivery" : "shipment";
@@ -574,8 +674,15 @@ inline OperationResult createAdjustmentOrderSkeleton(
         return OperationResult{false, "Dữ liệu đơn điều chỉnh không đầy đủ.", 0};
     }
 
-    int seq = extractMaxSequence(orderTbl, orderCodeCol, orderPrefix, std::string(orderPrefix).size()) + 1;
-    outOrderCode = formatSeqCode(orderPrefix, seq, 6);
+    OperationResult codeRes = consumeNextCode(
+        db,
+        isInbound ? "inbound_type" : "outbound_type",
+        "type", orderType, "code",
+        orderTblName, orderCodeCol,
+        isInbound ? "IN-" : "OUT-", "ADJ",
+        outOrderCode
+    );
+    if (!codeRes) return codeRes;
     std::string logCode = outOrderCode + logSuffix;
 
     Record orderRec;
