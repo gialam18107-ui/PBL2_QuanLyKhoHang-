@@ -279,16 +279,25 @@ inline int getOutboundTxnId(const Record& r) {
     return std::holds_alternative<int>(v) ? std::get<int>(v) : -1;
 }
 
+/// Returns `outCol` (or the table's PK if `outCol` is empty) from the first row matching `matchCol == matchVal`.
+inline Value findFirstValue(const Table* tbl, const std::string& matchCol, const Value& matchVal, const std::string& outCol = "") {
+    if (!tbl) return Value{};
+    const std::string col = outCol.empty() ? tbl->getPrimaryKeyColumn() : outCol;
+    for (const auto& r : tbl->view(matchCol, matchVal)) {
+        if (!col.empty() && r.has(col)) return r.get(col);
+        if (outCol.empty()) return getOutboundTxnIdVal(r);
+        return Value{};
+    }
+    return Value{};
+}
+
 /// Reverse-looks up the auto-increment PK right after `insertRecord` using a unique column (returns 0 if missing).
 inline int findIdByUniqueCol(const Table* tbl, const std::string& matchCol, const Value& matchVal, const std::string& pkCol = "") {
-    if (!tbl) return 0;
-    std::string resolvedPk = pkCol.empty() ? tbl->getPrimaryKeyColumn() : pkCol;
-    for (const auto& r : tbl->view(matchCol, matchVal)) {
-        if (!resolvedPk.empty() && r.has(resolvedPk) && std::holds_alternative<int>(r.get(resolvedPk))) {
-            return std::get<int>(r.get(resolvedPk));
-        }
-        int otId = getOutboundTxnId(r);
-        if (otId >= 0) return otId;
+    Value v = findFirstValue(tbl, matchCol, matchVal, pkCol);
+    if (std::holds_alternative<int>(v)) return std::get<int>(v);
+    if (!pkCol.empty() && tbl) {
+        Value fallback = findFirstValue(tbl, matchCol, matchVal, "");
+        if (std::holds_alternative<int>(fallback)) return std::get<int>(fallback);
     }
     return 0;
 }

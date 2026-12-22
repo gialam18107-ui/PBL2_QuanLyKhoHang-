@@ -2022,10 +2022,9 @@ LogisticsUpdateDialog::LogisticsUpdateDialog(
     setStyleSheet(commonDialogStyleSheet());
 
     if (db && !parentOrderCode.isEmpty()) {
-        int oId = 0;
-        std::string oStatus, oAt, oNote;
-        if (user_query::resolve_order_info_by_code(db, parentOrderCode.toStdString(), hubType == HubType::INBOUND, oId, oStatus, oAt, oNote)) {
-            orderDateStr = QString::fromStdString(oAt);
+        Record ord;
+        if (user_query::get_order_by_code(db, parentOrderCode.toStdString(), hubType == HubType::INBOUND, ord)) {
+            orderDateStr = QString::fromStdString(std::get<std::string>(ord.get("order_at")));
         }
     }
 
@@ -2374,10 +2373,17 @@ void LogisticsProductStatusSummaryDialog::loadData()
 {
     if (!db || !summaryTable) return;
 
-    Vector<user_query::ProductLogisticsStatusSummary> summary;
+    Vector<Record> summary;
     user_query::logistics_product_status_summary(
         db, batchCodeStr.toStdString(), hubType == HubType::INBOUND, summary
     );
+
+    auto getRecInt = [](const Record& r, const char* key) {
+        return (r.has(key) && std::holds_alternative<int>(r.get(key))) ? std::get<int>(r.get(key)) : 0;
+    };
+    auto getRecStr = [](const Record& r, const char* key) {
+        return (r.has(key) && std::holds_alternative<std::string>(r.get(key))) ? QString::fromStdString(std::get<std::string>(r.get(key))) : QString();
+    };
 
     int count = static_cast<int>(summary.size());
     summaryTable->setRowCount(count);
@@ -2386,16 +2392,23 @@ void LogisticsProductStatusSummaryDialog::loadData()
     int totalAvail = 0, totalWrt = 0, totalScrap = 0;
 
     for (int i = 0; i < count; ++i) {
-        const auto& item = summary[i];
-        int itemTotal = item.availableQty + item.warrantyQty + item.scrappedQty;
-        if (itemTotal == 0 && item.outQty > 0) itemTotal = item.outQty;
+        const auto& r = summary[i];
+        int batchQty = getRecInt(r, "batch_qty");
+        int actualQty = getRecInt(r, "actual_qty");
+        int availQty = getRecInt(r, "available_qty");
+        int wrtQty = getRecInt(r, "warranty_qty");
+        int scrapQty = getRecInt(r, "scrapped_qty");
+        int outQty = getRecInt(r, "out_qty");
 
-        totalBatch += item.batchQty;
-        totalActual += item.actualQty;
+        int itemTotal = availQty + wrtQty + scrapQty;
+        if (itemTotal == 0 && outQty > 0) itemTotal = outQty;
+
+        totalBatch += batchQty;
+        totalActual += actualQty;
         totalUnits += itemTotal;
-        totalAvail += item.availableQty;
-        totalWrt += item.warrantyQty;
-        totalScrap += item.scrappedQty;
+        totalAvail += availQty;
+        totalWrt += wrtQty;
+        totalScrap += scrapQty;
 
         auto makeItem = [](const QString& txt, Qt::Alignment align = Qt::AlignLeft | Qt::AlignVCenter) {
             auto* it = new QTableWidgetItem(txt);
@@ -2403,21 +2416,21 @@ void LogisticsProductStatusSummaryDialog::loadData()
             return it;
         };
 
-        summaryTable->setItem(i, 0, makeItem(QString::fromStdString(item.productCode)));
-        summaryTable->setItem(i, 1, makeItem(QString::fromStdString(item.productName)));
-        summaryTable->setItem(i, 2, makeItem(QString::number(item.batchQty), Qt::AlignRight | Qt::AlignVCenter));
-        summaryTable->setItem(i, 3, makeItem(QString::number(item.actualQty), Qt::AlignRight | Qt::AlignVCenter));
+        summaryTable->setItem(i, 0, makeItem(getRecStr(r, "product_code")));
+        summaryTable->setItem(i, 1, makeItem(getRecStr(r, "product_name")));
+        summaryTable->setItem(i, 2, makeItem(QString::number(batchQty), Qt::AlignRight | Qt::AlignVCenter));
+        summaryTable->setItem(i, 3, makeItem(QString::number(actualQty), Qt::AlignRight | Qt::AlignVCenter));
 
-        auto* itAvail = makeItem(QString::number(item.availableQty), Qt::AlignRight | Qt::AlignVCenter);
-        if (item.availableQty > 0) itAvail->setForeground(QColor(22, 163, 74));
+        auto* itAvail = makeItem(QString::number(availQty), Qt::AlignRight | Qt::AlignVCenter);
+        if (availQty > 0) itAvail->setForeground(QColor(22, 163, 74));
         summaryTable->setItem(i, 4, itAvail);
 
-        auto* itWrt = makeItem(QString::number(item.warrantyQty), Qt::AlignRight | Qt::AlignVCenter);
-        if (item.warrantyQty > 0) itWrt->setForeground(QColor(37, 99, 235));
+        auto* itWrt = makeItem(QString::number(wrtQty), Qt::AlignRight | Qt::AlignVCenter);
+        if (wrtQty > 0) itWrt->setForeground(QColor(37, 99, 235));
         summaryTable->setItem(i, 5, itWrt);
 
-        auto* itScrap = makeItem(QString::number(item.scrappedQty), Qt::AlignRight | Qt::AlignVCenter);
-        if (item.scrappedQty > 0) itScrap->setForeground(QColor(220, 38, 38));
+        auto* itScrap = makeItem(QString::number(scrapQty), Qt::AlignRight | Qt::AlignVCenter);
+        if (scrapQty > 0) itScrap->setForeground(QColor(220, 38, 38));
         summaryTable->setItem(i, 6, itScrap);
 
         auto* itTot = makeItem(QString::number(itemTotal), Qt::AlignRight | Qt::AlignVCenter);
@@ -2704,22 +2717,29 @@ void LogisticsBatchDialog::loadOrderProducts()
     if (!db) return;
     lineItems.clear();
 
-    Vector<user_query::LogisticsBatchItemInfo> allocItems;
+    Vector<Record> allocItems;
     user_query::get_logistics_batch_allocation_info(db, txnId, hubType == HubType::INBOUND, allocItems);
 
+    auto getRecInt = [](const Record& r, const char* key) {
+        return (r.has(key) && std::holds_alternative<int>(r.get(key))) ? std::get<int>(r.get(key)) : 0;
+    };
+    auto getRecStr = [](const Record& r, const char* key) {
+        return (r.has(key) && std::holds_alternative<std::string>(r.get(key))) ? QString::fromStdString(std::get<std::string>(r.get(key))) : QString();
+    };
+
     for (size_t i = 0; i < allocItems.size(); ++i) {
-        const auto& it = allocItems[i];
+        const auto& r = allocItems[i];
         BatchLineItem item;
-        item.productId = it.productId;
-        item.productCode = QString::fromStdString(it.productCode);
-        item.productName = QString::fromStdString(it.productName);
-        item.orderedQty = it.orderedQty;
-        item.alreadyAllocatedQty = it.alreadyAllocatedQty;
-        item.remainingToAllocate = it.remainingToAllocate;
-        item.currentStockAvail = it.currentStockAvail;
-        item.currentStockWrt = it.currentStockWrt;
-        item.currentStockScrap = it.currentStockScrap;
-        item.thisBatchQty = it.remainingToAllocate;
+        item.productId = getRecInt(r, "product_id");
+        item.productCode = getRecStr(r, "product_code");
+        item.productName = getRecStr(r, "product_name");
+        item.orderedQty = getRecInt(r, "ordered_qty");
+        item.alreadyAllocatedQty = getRecInt(r, "already_allocated_qty");
+        item.remainingToAllocate = getRecInt(r, "remaining_to_allocate");
+        item.currentStockAvail = getRecInt(r, "current_stock_avail");
+        item.currentStockWrt = getRecInt(r, "current_stock_wrt");
+        item.currentStockScrap = getRecInt(r, "current_stock_scrap");
+        item.thisBatchQty = item.remainingToAllocate;
         lineItems.push_back(item);
     }
 }
@@ -3735,14 +3755,17 @@ UnitEntryDialog::UnitEntryDialog(
     setMinimumSize(1020, 680);
     setStyleSheet(commonDialogStyleSheet());
 
+    std::string initialSrcCode;
     if (db) {
-        transactionType = user_query::get_transaction_type_by_order_code(
-            db, parentOrderCodeStr.toStdString(), hubType == HubType::INBOUND
-        );
+        Record ord;
+        if (user_query::get_order_by_code(db, parentOrderCodeStr.toStdString(), hubType == HubType::INBOUND, ord)) {
+            transactionType = std::get<std::string>(ord.get("type"));
+            parentOrderStatus = std::get<std::string>(ord.get("status"));
+            initialSrcCode = std::get<std::string>(ord.get("source_code"));
+        }
         isLogisticsCompleted = user_query::is_logistics_completed(
             db, batchCodeStr.toStdString(), hubType == HubType::INBOUND
         );
-        parentOrderStatus = user_query::get_order_status_by_code(db, parentOrderCodeStr.toStdString(), hubType == HubType::INBOUND);
         if (parentOrderStatus == "COMPLETED" || parentOrderStatus == "CANCELLED") {
             isLogisticsCompleted = true;
         }
@@ -3758,8 +3781,7 @@ UnitEntryDialog::UnitEntryDialog(
 
     // Auto-preload verified units from check if this is an adjustment order
     if (db && !isLogisticsCompleted && stagedUnits.empty() && pendingInboundUnits.empty() && pendingOutboundUnits.empty()) {
-        std::string orderCodeStd = parentOrderCodeStr.toStdString();
-        std::string srcCode = user_query::get_order_source_code_by_code(db, orderCodeStd, hubType == HubType::INBOUND);
+        std::string srcCode = initialSrcCode;
 
         if (!srcCode.empty() && srcCode.rfind("CHK-", 0) == 0) {
             const Table* chkTbl = db->getTable("inventory_check");
@@ -3989,7 +4011,13 @@ void UnitEntryDialog::setupUI()
     titleText->setStyleSheet("font-size: 12px; color: #1e293b;");
     headerLayout->addWidget(titleText);
 
-    std::string chkSrcCode = db ? user_query::get_order_source_code_by_code(db, parentOrderCodeStr.toStdString(), hubType == HubType::INBOUND) : "";
+    std::string chkSrcCode;
+    if (db) {
+        Record ord;
+        if (user_query::get_order_by_code(db, parentOrderCodeStr.toStdString(), hubType == HubType::INBOUND, ord)) {
+            chkSrcCode = std::get<std::string>(ord.get("source_code"));
+        }
+    }
 
     if (!chkSrcCode.empty() && chkSrcCode.rfind("CHK-", 0) == 0) {
         orderSourceCode = chkSrcCode;
@@ -4944,14 +4972,14 @@ bool UnitEntryDialog::recordPendingOutboundSerial(int productId, const QString& 
         return false;
     }
 
-    // 3. Must exist in warehouse
-    if (!user_query::is_unit_in_inventory(db, snStd)) {
+    // 3. Must exist in warehouse and resolve product id
+    int unitId = 0, snPid = 0;
+    std::string unitSt;
+    bool unitSold = false;
+    if (!user_query::get_unit_details_by_serial(db, snStd, unitId, snPid, unitSt, unitSold)) {
         outErrMsg = QString("Linh kiện '%1' không tồn tại trong kho để xuất!").arg(snClean);
         return false;
     }
-
-    // 4. Determine product id
-    int snPid = user_query::get_product_id_by_serial(db, snStd);
     if (snPid <= 0) {
         outErrMsg = QString("Không tìm thấy thông tin sản phẩm của serial '%1'.").arg(snClean);
         return false;
@@ -6371,10 +6399,12 @@ void UnitEntryDialog::onDirectSerialEntered()
         }
     }
 
-    bool existsInWarehouse = user_query::is_unit_in_inventory(db, serialStd);
+    int unitId = 0, pid = 0;
+    std::string unitSt;
+    bool unitSold = false;
+    bool existsInWarehouse = user_query::get_unit_details_by_serial(db, serialStd, unitId, pid, unitSt, unitSold);
 
     if (existsInWarehouse) {
-        int pid = user_query::get_product_id_by_serial(db, serialStd);
 
         int itemIdx = -1;
         for (size_t i = 0; i < batchItems.size(); ++i) {
@@ -6639,10 +6669,12 @@ bool UnitEntryDialog::recordCustomSerial(const QString& serial, QString& outErrM
         }
     }
 
-    bool existsInWarehouse = user_query::is_unit_in_inventory(db, serialStd);
+    int unitId = 0, pid = 0;
+    std::string unitSt;
+    bool unitSold = false;
+    bool existsInWarehouse = user_query::get_unit_details_by_serial(db, serialStd, unitId, pid, unitSt, unitSold);
 
     if (existsInWarehouse) {
-        int pid = user_query::get_product_id_by_serial(db, serialStd);
 
         int itemIdx = -1;
         for (size_t i = 0; i < batchItems.size(); ++i) {
@@ -6803,8 +6835,10 @@ void UnitEntryDialog::onCandidateSerialsSelected(const Vector<std::string>& seri
         const std::string& sn = serials[s];
         if (stagedSerialSet.count(sn) > 0) continue;
 
-        int pid = user_query::get_product_id_by_serial(db, sn);
-        if (pid <= 0) continue;
+        int unitId = 0, pid = 0;
+        std::string unitSt;
+        bool unitSold = false;
+        if (!user_query::get_unit_details_by_serial(db, sn, unitId, pid, unitSt, unitSold) || pid <= 0) continue;
 
         if (hubType == HubType::OUTBOUND) {
             QString recErr;

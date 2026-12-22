@@ -1932,12 +1932,11 @@ void TransactionHubWidget::onUpdateOrderStatusClicked()
 
     // Direct DB lookup fallback if txnId not resolved from record
     if (txnId <= 0 && !orderCode.isEmpty() && db) {
-        int resolvedId = 0;
-        string resolvedSt, resolvedDate, resolvedNote;
-        if (user_query::resolve_order_info_by_code(db, orderCode.toStdString(), hubType == HubType::INBOUND, resolvedId, resolvedSt, resolvedDate, resolvedNote)) {
-            txnId = resolvedId;
-            if (status.isEmpty()) status = QString::fromStdString(resolvedSt);
-            if (orderDate.isEmpty()) orderDate = QString::fromStdString(resolvedDate);
+        Record ord;
+        if (user_query::get_order_by_code(db, orderCode.toStdString(), hubType == HubType::INBOUND, ord)) {
+            txnId = std::get<int>(ord.get("txn_id"));
+            if (status.isEmpty()) status = QString::fromStdString(std::get<std::string>(ord.get("status")));
+            if (orderDate.isEmpty()) orderDate = QString::fromStdString(std::get<std::string>(ord.get("order_at")));
         }
     }
 
@@ -2023,12 +2022,13 @@ void TransactionHubWidget::onEditOrderNoteClicked()
     }
 
     // Direct DB lookup fallback if txnId not resolved from record
-    if (txnId <= 0 && !orderCode.isEmpty() && db) {
-        int resolvedId = 0;
-        string resolvedSt, resolvedDate, resolvedNote;
-        if (user_query::resolve_order_info_by_code(db, orderCode.toStdString(), hubType == HubType::INBOUND, resolvedId, resolvedSt, resolvedDate, resolvedNote)) {
-            txnId = resolvedId;
-            if (currentNote.isEmpty()) currentNote = QString::fromStdString(resolvedNote);
+    std::string liveStatus;
+    if (!orderCode.isEmpty() && db) {
+        Record ord;
+        if (user_query::get_order_by_code(db, orderCode.toStdString(), hubType == HubType::INBOUND, ord)) {
+            if (txnId <= 0) txnId = std::get<int>(ord.get("txn_id"));
+            if (currentNote.isEmpty()) currentNote = QString::fromStdString(std::get<std::string>(ord.get("note")));
+            liveStatus = std::get<std::string>(ord.get("status"));
         }
     }
 
@@ -2037,7 +2037,6 @@ void TransactionHubWidget::onEditOrderNoteClicked()
         return;
     }
 
-    std::string liveStatus = db ? user_query::get_order_status_by_code(db, orderCode.toStdString(), hubType == HubType::INBOUND) : "";
     if (liveStatus == "COMPLETED" || liveStatus == "CANCELLED") {
         QMessageBox::warning(this, "Đơn hàng đã bị khóa",
             QString("Đơn hàng [%1] đang ở trạng thái %2. Không thể chỉnh sửa ghi chú.")
@@ -2197,7 +2196,13 @@ void TransactionHubWidget::onUpdateLogisticsClicked()
         return;
     }
 
-    std::string parentOrderStatus = db ? user_query::get_order_status_by_code(db, parentCode.toStdString(), hubType == HubType::INBOUND) : "";
+    std::string parentOrderStatus;
+    if (db) {
+        Record ord;
+        if (user_query::get_order_by_code(db, parentCode.toStdString(), hubType == HubType::INBOUND, ord)) {
+            parentOrderStatus = std::get<std::string>(ord.get("status"));
+        }
+    }
     if (parentOrderStatus == "COMPLETED" || parentOrderStatus == "CANCELLED") {
         QMessageBox::warning(this,
             hubType == HubType::INBOUND ? "Đợt nhận hàng đã bị khóa" : "Đợt xuất hàng đã bị khóa",
@@ -2227,7 +2232,9 @@ void TransactionHubWidget::onUpdateLogisticsClicked()
 
         // Sync parent order status bottom-up in case child promoted PENDING -> PROCESSING
         if (db && !currentOrderCode.empty()) {
-            std::string liveParentSt = user_query::get_order_status_by_code(db, currentOrderCode, hubType == HubType::INBOUND);
+            Record ord;
+            std::string liveParentSt = user_query::get_order_by_code(db, currentOrderCode, hubType == HubType::INBOUND, ord)
+                ? std::get<std::string>(ord.get("status")) : "";
             if (!liveParentSt.empty()) {
                 std::string parentStatusCol = (hubType == HubType::INBOUND) ? "inbound_transaction.status" : "outbound_transaction.status";
                 int mRow = masterTable->currentRow();
@@ -2443,7 +2450,9 @@ void TransactionHubWidget::onManageUnitsClicked()
         loadLogisticsDetails(currentLogisticsCode);
         loadOrderDetails(currentOrderCode);
         if (db && !currentOrderCode.empty()) {
-            std::string liveParentSt = user_query::get_order_status_by_code(db, currentOrderCode, hubType == HubType::INBOUND);
+            Record ord;
+            std::string liveParentSt = user_query::get_order_by_code(db, currentOrderCode, hubType == HubType::INBOUND, ord)
+                ? std::get<std::string>(ord.get("status")) : "";
             if (!liveParentSt.empty()) {
                 std::string parentStatusCol = (hubType == HubType::INBOUND) ? "inbound_transaction.status" : "outbound_transaction.status";
                 int mRow = masterTable->currentRow();

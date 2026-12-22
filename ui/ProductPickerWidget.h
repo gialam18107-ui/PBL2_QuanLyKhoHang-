@@ -265,7 +265,7 @@ private:
             categoryCombo->clear();
             categoryCombo->addItem("Danh mục: Tất cả", "");
             Vector<string> cats;
-            user_query::get_all_category_names(db, cats);
+            user_query::get_column_values(db, "category", "category_name", cats);
             for (size_t i = 0; i < cats.size(); ++i) {
                 QString c = QString::fromStdString(cats[i]);
                 categoryCombo->addItem(c, c);
@@ -278,7 +278,7 @@ private:
             brandCombo->clear();
             brandCombo->addItem("Hãng: Tất cả", "");
             Vector<string> brands;
-            user_query::get_all_brand_names(db, brands);
+            user_query::get_column_values(db, "brand", "brand", brands);
             for (size_t i = 0; i < brands.size(); ++i) {
                 QString b = QString::fromStdString(brands[i]);
                 brandCombo->addItem(b, b);

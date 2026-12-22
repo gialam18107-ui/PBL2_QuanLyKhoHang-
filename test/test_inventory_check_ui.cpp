@@ -1711,7 +1711,9 @@ int main(int argc, char* argv[]) {
                    !comboHasData(cb, "COMPLETED") && comboHasData(cb, "CANCELLED"));
             assert(!user_update::updateRecord(&db, "delivery", d1Id, {"status"}, {Value(std::string("COMPLETED"))}).success);
             assert(user_update::updateRecord(&db, "delivery", d1Id, {"status"}, {Value(std::string("RECEIVING"))}).success);
-            assert(user_query::get_order_status_by_code(&db, in14Code, true) == "PROCESSING");
+            Record ord14;
+            assert(user_query::get_order_by_code(&db, in14Code, true, ord14) &&
+                   std::get<std::string>(ord14.get("status")) == "PROCESSING");
             ldlg.close();
         }
 

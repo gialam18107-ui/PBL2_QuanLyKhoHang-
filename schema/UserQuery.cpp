@@ -18,22 +18,21 @@ using user_internal::getValStr;
 using user_internal::getBool;
 using user_internal::getOutboundTxnIdVal;
 using user_internal::getOutboundTxnId;
+using user_internal::findFirstValue;
 using user_internal::toUpperAscii;
 using user_internal::trimWhitespace;
 
 namespace {
 
-// Strip table prefix from column name if present (e.g. "product.is_sold" -> "is_sold")
-inline string stripPrefix(const string &col, const string &prefix) {
-	if (col.rfind(prefix, 0) == 0)
-		return col.substr(prefix.length());
-	return col;
-}
-
+// Strip table prefixes from column name if present (e.g. "product.is_sold" -> "is_sold")
 inline string stripPrefixes(string col, const char* p1, const char* p2 = nullptr, const char* p3 = nullptr) {
-	if (p1) col = stripPrefix(col, p1);
-	if (p2) col = stripPrefix(col, p2);
-	if (p3) col = stripPrefix(col, p3);
+	const char* prefixes[] = {p1, p2, p3};
+	for (const char* p : prefixes) {
+		if (p) {
+			size_t len = std::char_traits<char>::length(p);
+			if (col.rfind(p, 0) == 0) col = col.substr(len);
+		}
+	}
 	return col;
 }
 
@@ -97,10 +96,9 @@ inline void splitWhitespaceTokens(const string &lowerStr, Vector<string> &tokens
 
 inline Value parseIsSoldFilter(const Value &val) {
 	if (!holds_alternative<string>(val)) return val;
-	const string &rawStr = get<string>(val);
-	string s = toLowerStr(rawStr);
-	if (s == "true" || s == "1" || s == "đang bán" || s == "đang kinh doanh" || rawStr == "Đang kinh doanh") return true;
-	if (s == "false" || s == "0" || s == "ngừng bán" || s == "ngừng kinh doanh" || rawStr == "Ngừng kinh doanh") return false;
+	string s = toLowerStr(get<string>(val));
+	if (s == "true" || s == "1" || s == "đang bán" || s == "đang kinh doanh") return true;
+	if (s == "false" || s == "0" || s == "ngừng bán" || s == "ngừng kinh doanh") return false;
 	return val;
 }
 
@@ -125,26 +123,12 @@ inline TableView viewFiltered(const Table *tbl, const string &col, bool isRange,
 	return isRange ? tbl->view(col, v1, v2) : tbl->view(col, v1);
 }
 
-inline string lookupFirstStr(Database *db, const string &tblName, const string &matchCol, const Value &matchVal, const string &outCol) {
-	if (!db) return "";
-	const Table *t = db->getTable(tblName);
-	if (!t) return "";
-	for (const auto &r : t->view(matchCol, matchVal)) {
-		return getValStr(r, outCol);
-	}
-	return "";
+inline string valueStrOrEmpty(const Value &v) {
+	return holds_alternative<monostate>(v) ? "" : valueToString(v);
 }
 
-inline int lookupFirstInt(Database *db, const string &tblName, const string &matchCol, const Value &matchVal, const string &outCol, int def = -1) {
-	if (!db) return def;
-	const Table *t = db->getTable(tblName);
-	if (!t) return def;
-	for (const auto &r : t->view(matchCol, matchVal)) {
-		if (!outCol.empty()) return getInt(r, outCol, def);
-		const string pkCol = t->getPrimaryKeyColumn();
-		if (!pkCol.empty()) return getInt(r, pkCol, def);
-	}
-	return def;
+inline int valueIntOr(const Value &v, int def) {
+	return holds_alternative<int>(v) ? get<int>(v) : (holds_alternative<double>(v) ? static_cast<int>(get<double>(v)) : def);
 }
 
 inline HashMap<string, bool> buildExcludeMap(const Vector<string> &excludeList) {
@@ -451,7 +435,7 @@ void inventory_check_query_impl(Database *db, Vector<Record> &results,
 	const Table *chkTable = db->getTable("inventory_check");
 	if (!chkTable) return;
 
-	string col = stripPrefix(indexedColumn, "inventory_check.");
+	string col = stripPrefixes(indexedColumn, "inventory_check.");
 	for (const auto &r : viewFiltered(chkTable, col, isRange, v1, v2)) {
 		Record out = r;
 		if (out.has("check_at") && !out.has("check_date")) out.set("check_date", out.get("check_at"));
@@ -467,7 +451,7 @@ void adjustment_movement_query_impl(Database *db, Vector<Record> &results,
 	const Table *adjTable = db->getTable("adjustment_movement");
 	if (!adjTable) return;
 
-	string col = stripPrefix(indexedColumn, "adjustment_movement.");
+	string col = stripPrefixes(indexedColumn, "adjustment_movement.");
 	for (const auto &r : viewFiltered(adjTable, col, isRange, v1, v2)) {
 		results.push_back(r);
 	}
@@ -506,15 +490,49 @@ void collectLogisticsPeriodStats(
 	}
 }
 
+void category_hardware_query(Database *db, const string &categoryName, Vector<Record> &results,
+	const string &indexedColumn, const Value &val) {
+	results.clear();
+	if (!db) return;
+
+	string cat = toLowerStr(categoryName);
+	const Table *catTable = db->getTable(cat);
+	const Table *prodTable = db->getTable("product");
+	if (!catTable || !prodTable) return;
+
+	string col = stripPrefixes(indexedColumn, (cat + ".").c_str(), "product.");
+	bool filterOnSold = (col == "is_sold");
+	Value soldVal = filterOnSold ? parseIsSoldFilter(val) : val;
+	const auto &catCols = catTable->getColumns();
+
+	string useCol = (!col.empty() && !filterOnSold) ? col : "";
+	for (const auto &crow : viewFiltered(catTable, useCol, false, val, Value())) {
+		if (!crow.has("product_id")) continue;
+		const Record *prow = prodTable->getRecordById(getInt(crow, "product_id"));
+		if (!prow) continue;
+		if (filterOnSold && (!prow->has("is_sold") || !(prow->get("is_sold") == soldVal))) continue;
+
+		Record out;
+		copyDual(out, cat, crow, cat + "_id");
+		copyCol(out, "product.product_code", *prow, "product_code");
+		copyCol(out, "product.product_name", *prow, "product_name");
+
+		for (const auto &entry : catCols) {
+			const string &colName = entry.first;
+			if (colName == cat + "_id" || colName == "id" || colName == "product_id") continue;
+			if (cat == "case" && colName == "product_name") continue;
+			copyCol(out, cat + "." + colName, crow, colName);
+		}
+		copyCol(out, "product.is_sold", *prow, "is_sold");
+		results.push_back(std::move(out));
+	}
+}
+
 } // anonymous namespace
 
 // ============================================================
 // 1. PRODUCT QUANTITY QUERY (Index: product.is_sold)
 // ============================================================
-void product_quantity_query(Database *db, Vector<Record> &results) {
-	product_quantity_query(db, results, "", Value());
-}
-
 void product_quantity_query(Database *db, Vector<Record> &results,
 	const string &indexedColumn, const Value &val) {
 	results.clear();
@@ -562,10 +580,6 @@ void product_quantity_query(Database *db, Vector<Record> &results,
 // ============================================================
 // 2. UNIT INVENTORY QUERY (Index: serial, status)
 // ============================================================
-void unit_inventory_query(Database *db, Vector<Record> &results) {
-	unit_inventory_query(db, results, "", Value());
-}
-
 void unit_inventory_query(Database *db, Vector<Record> &results,
 	const string &indexedColumn, const Value &val) {
 	results.clear();
@@ -591,15 +605,6 @@ void unit_inventory_query(Database *db, Vector<Record> &results,
 // ============================================================
 // 3. STATUS HISTORY QUERY
 // ============================================================
-void status_history_query(Database *db, Vector<Record> &results) {
-	status_history_query(db, results, "", Value(), Value());
-}
-
-void status_history_query(Database *db, Vector<Record> &results,
-	const string &indexedColumn, const Value &val) {
-	status_history_query(db, results, indexedColumn, val, Value());
-}
-
 void status_history_query(Database *db, Vector<Record> &results,
 	const string &indexedColumn, const Value &minVal, const Value &maxVal) {
 	results.clear();
@@ -682,125 +687,34 @@ void status_history_query(Database *db, Vector<Record> &results,
 // ============================================================
 // 4-11. TRANSACTION & LOGISTICS QUERIES (UNIFIED WRAPPERS)
 // ============================================================
-void inbound_transaction_query(Database *db, Vector<Record> &results) {
-	transaction_query_impl(db, true, results, "", false, Value(), Value());
-}
-void inbound_transaction_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
-	transaction_query_impl(db, true, results, indexedColumn, false, val, Value());
-}
 void inbound_transaction_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &minVal, const Value &maxVal) {
-	transaction_query_impl(db, true, results, indexedColumn, true, minVal, maxVal);
-}
-
-void inbound_detail_query(Database *db, Vector<Record> &results) {
-	order_detail_query_impl(db, true, results, "", Value());
+	transaction_query_impl(db, true, results, indexedColumn, !isNull(minVal) && !isNull(maxVal), minVal, maxVal);
 }
 void inbound_detail_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
 	order_detail_query_impl(db, true, results, indexedColumn, val);
 }
-
-void delivery_query(Database *db, Vector<Record> &results) {
-	logistics_query_impl(db, true, results, "", false, Value(), Value());
-}
-void delivery_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
-	logistics_query_impl(db, true, results, indexedColumn, false, val, Value());
-}
 void delivery_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &minVal, const Value &maxVal) {
-	logistics_query_impl(db, true, results, indexedColumn, true, minVal, maxVal);
-}
-
-void delivery_detail_query(Database *db, Vector<Record> &results) {
-	logistics_detail_query_impl(db, true, results, "", false, Value(), Value());
-}
-void delivery_detail_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
-	logistics_detail_query_impl(db, true, results, indexedColumn, false, val, Value());
+	logistics_query_impl(db, true, results, indexedColumn, !isNull(minVal) && !isNull(maxVal), minVal, maxVal);
 }
 void delivery_detail_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &minVal, const Value &maxVal) {
-	logistics_detail_query_impl(db, true, results, indexedColumn, true, minVal, maxVal);
-}
-
-void outbound_transaction_query(Database *db, Vector<Record> &results) {
-	transaction_query_impl(db, false, results, "", false, Value(), Value());
-}
-void outbound_transaction_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
-	transaction_query_impl(db, false, results, indexedColumn, false, val, Value());
+	logistics_detail_query_impl(db, true, results, indexedColumn, !isNull(minVal) && !isNull(maxVal), minVal, maxVal);
 }
 void outbound_transaction_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &minVal, const Value &maxVal) {
-	transaction_query_impl(db, false, results, indexedColumn, true, minVal, maxVal);
-}
-
-void outbound_detail_query(Database *db, Vector<Record> &results) {
-	order_detail_query_impl(db, false, results, "", Value());
+	transaction_query_impl(db, false, results, indexedColumn, !isNull(minVal) && !isNull(maxVal), minVal, maxVal);
 }
 void outbound_detail_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
 	order_detail_query_impl(db, false, results, indexedColumn, val);
 }
-
-void shipment_query(Database *db, Vector<Record> &results) {
-	logistics_query_impl(db, false, results, "", false, Value(), Value());
-}
-void shipment_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
-	logistics_query_impl(db, false, results, indexedColumn, false, val, Value());
-}
 void shipment_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &minVal, const Value &maxVal) {
-	logistics_query_impl(db, false, results, indexedColumn, true, minVal, maxVal);
-}
-
-void shipment_detail_query(Database *db, Vector<Record> &results) {
-	logistics_detail_query_impl(db, false, results, "", false, Value(), Value());
-}
-void shipment_detail_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
-	logistics_detail_query_impl(db, false, results, indexedColumn, false, val, Value());
+	logistics_query_impl(db, false, results, indexedColumn, !isNull(minVal) && !isNull(maxVal), minVal, maxVal);
 }
 void shipment_detail_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &minVal, const Value &maxVal) {
-	logistics_detail_query_impl(db, false, results, indexedColumn, true, minVal, maxVal);
+	logistics_detail_query_impl(db, false, results, indexedColumn, !isNull(minVal) && !isNull(maxVal), minVal, maxVal);
 }
 
 // ============================================================
 // 12. CATEGORY HARDWARE QUERIES
 // ============================================================
-void category_hardware_query(Database *db, const string &categoryName, Vector<Record> &results) {
-	category_hardware_query(db, categoryName, results, "", Value());
-}
-
-void category_hardware_query(Database *db, const string &categoryName, Vector<Record> &results,
-	const string &indexedColumn, const Value &val) {
-	results.clear();
-	if (!db) return;
-
-	string cat = toLowerStr(categoryName);
-	const Table *catTable = db->getTable(cat);
-	const Table *prodTable = db->getTable("product");
-	if (!catTable || !prodTable) return;
-
-	string col = stripPrefixes(indexedColumn, (cat + ".").c_str(), "product.");
-	bool filterOnSold = (col == "is_sold");
-	Value soldVal = filterOnSold ? parseIsSoldFilter(val) : val;
-	const auto &catCols = catTable->getColumns();
-
-	string useCol = (!col.empty() && !filterOnSold) ? col : "";
-	for (const auto &crow : viewFiltered(catTable, useCol, false, val, Value())) {
-		if (!crow.has("product_id")) continue;
-		const Record *prow = prodTable->getRecordById(getInt(crow, "product_id"));
-		if (!prow) continue;
-		if (filterOnSold && (!prow->has("is_sold") || !(prow->get("is_sold") == soldVal))) continue;
-
-		Record out;
-		copyDual(out, cat, crow, cat + "_id");
-		copyCol(out, "product.product_code", *prow, "product_code");
-		copyCol(out, "product.product_name", *prow, "product_name");
-
-		for (const auto &entry : catCols) {
-			const string &colName = entry.first;
-			if (colName == cat + "_id" || colName == "id" || colName == "product_id") continue;
-			if (cat == "case" && colName == "product_name") continue;
-			copyCol(out, cat + "." + colName, crow, colName);
-		}
-		copyCol(out, "product.is_sold", *prow, "is_sold");
-		results.push_back(std::move(out));
-	}
-}
-
 void cpu_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) { category_hardware_query(db, "cpu", results, indexedColumn, val); }
 void gpu_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) { category_hardware_query(db, "gpu", results, indexedColumn, val); }
 void mainboard_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) { category_hardware_query(db, "mainboard", results, indexedColumn, val); }
@@ -822,7 +736,7 @@ void auxiliary_spec_query(Database *db, const string &tableName, Vector<Record> 
 	const Table *table = db->getTable(tblName);
 	if (!table) return;
 
-	string col = stripPrefix(filterColumn, tblName + ".");
+	string col = stripPrefixes(filterColumn, (tblName + ".").c_str());
 	bool hasFilter = (!col.empty() && !isNull(val));
 	const auto &cols = table->getColumns();
 
@@ -1095,59 +1009,11 @@ void logistics_units_history_query(Database *db, const string &logisticsCode, Ve
 	}
 }
 
-void logistics_unit_status_summary(Database *db, const string &logisticsCode, Vector<Pair<string, int>> &summary) {
-	summary.clear();
-	if (!db || logisticsCode.empty()) return;
-
-	Vector<Record> records;
-	logistics_units_history_query(db, logisticsCode, records);
-
-	int avail = 0, warr = 0, scrap = 0, out = 0, other = 0;
-	for (size_t i = 0; i < records.size(); ++i) {
-		string st = getValStr(records[i], "curr_status");
-		if (st == "AVAILABLE") avail++;
-		else if (st == "WARRANTY") warr++;
-		else if (st == "SCRAPPED") scrap++;
-		else if (st == "OUT") out++;
-		else other++;
-	}
-
-	summary.push_back(Pair<string, int>("AVAILABLE", avail));
-	summary.push_back(Pair<string, int>("WARRANTY", warr));
-	summary.push_back(Pair<string, int>("SCRAPPED", scrap));
-	summary.push_back(Pair<string, int>("OUT", out));
-	if (other > 0) summary.push_back(Pair<string, int>("OTHER", other));
-}
-
-string get_transaction_type_by_order_code(Database *db, const string &orderCode, bool isInbound) {
-	if (orderCode.empty()) return "";
-	return lookupFirstStr(db, isInbound ? "inbound_transaction" : "outbound_transaction",
-		isInbound ? "inbound_code" : "outbound_code", Value(orderCode), "type");
-}
-
-string get_logistics_status_by_code(Database *db, const string &logisticsCode, bool isInbound) {
-	if (logisticsCode.empty()) return "";
-	return lookupFirstStr(db, isInbound ? "delivery" : "shipment",
-		isInbound ? "delivery_code" : "shipment_code", Value(logisticsCode), "status");
-}
-
 bool is_logistics_completed(Database *db, const string &logisticsCode, bool isInbound) {
-	string st = get_logistics_status_by_code(db, logisticsCode, isInbound);
+	if (!db || logisticsCode.empty()) return false;
+	const Table *t = db->getTable(isInbound ? "delivery" : "shipment");
+	string st = valueStrOrEmpty(findFirstValue(t, isInbound ? "delivery_code" : "shipment_code", Value(logisticsCode), "status"));
 	return (st == "COMPLETED" || st == "completed" || st == "Completed");
-}
-
-int get_product_id_by_serial(Database *db, const string &serial) {
-	if (serial.empty()) return -1;
-	return lookupFirstInt(db, "unit_inventory", "serial", Value(serial), "product_id", -1);
-}
-
-string get_unit_status_by_serial(Database *db, const string &serial) {
-	if (serial.empty()) return "";
-	return lookupFirstStr(db, "unit_inventory", "serial", Value(serial), "status");
-}
-
-bool is_unit_in_inventory(Database *db, const string &serial) {
-	return get_product_id_by_serial(db, serial) > 0;
 }
 
 void get_candidate_units_for_order(Database *db, const Vector<int> &productIds, Vector<Record> &results) {
@@ -1182,17 +1048,7 @@ void all_customers_query(Database *db, Vector<Record> &results) {
 	for (const auto &r : custTable->view()) results.push_back(r);
 }
 
-void get_all_statuses_for_table(Database *db, const string &tableName, Vector<string> &statuses) {
-	statuses.clear();
-	if (!db || tableName.empty()) return;
-	const Table *t = db->getTable(tableName);
-	if (!t) return;
-	for (const auto &r : t->view()) {
-		if (r.has("status") && holds_alternative<string>(r.get("status"))) statuses.push_back(get<string>(r.get("status")));
-	}
-}
-
-void get_logistics_batch_allocation_info(Database *db, int txnId, bool isInbound, Vector<LogisticsBatchItemInfo> &items) {
+void get_logistics_batch_allocation_info(Database *db, int txnId, bool isInbound, Vector<Record> &items) {
 	items.clear();
 	if (!db || txnId <= 0) return;
 
@@ -1219,27 +1075,30 @@ void get_logistics_batch_allocation_info(Database *db, int txnId, bool isInbound
 		int ordQty = getInt(odet, "ordered_quantity", 0);
 		int allocated = allocatedMap.contains(pid) ? allocatedMap[pid] : 0;
 
-		LogisticsBatchItemInfo info;
-		info.productId = pid;
-		info.orderedQty = ordQty;
-		info.alreadyAllocatedQty = allocated;
-		info.remainingToAllocate = std::max(0, ordQty - allocated);
+		Record rec;
+		rec.set("product_id", Value(pid));
+		rec.set("ordered_qty", Value(ordQty));
+		rec.set("already_allocated_qty", Value(allocated));
+		rec.set("remaining_to_allocate", Value(std::max(0, ordQty - allocated)));
 		if (const Record *p = prodTable->getRecordById(pid)) {
-			info.productCode = getValStr(*p, "product_code");
-			info.productName = getValStr(*p, "product_name");
-			info.currentStockAvail = getInt(*p, "available_quantity", 0);
-			info.currentStockWrt = getInt(*p, "warranty_quantity", 0);
-			info.currentStockScrap = getInt(*p, "scrapped_quantity", 0);
+			rec.set("product_code", Value(getValStr(*p, "product_code")));
+			rec.set("product_name", Value(getValStr(*p, "product_name")));
+			rec.set("current_stock_avail", Value(getInt(*p, "available_quantity", 0)));
+			rec.set("current_stock_wrt", Value(getInt(*p, "warranty_quantity", 0)));
+			rec.set("current_stock_scrap", Value(getInt(*p, "scrapped_quantity", 0)));
 		} else {
-			info.productCode = to_string(pid);
-			info.productName = "Product " + to_string(pid);
+			rec.set("product_code", Value(to_string(pid)));
+			rec.set("product_name", Value("Product " + to_string(pid)));
+			rec.set("current_stock_avail", Value(0));
+			rec.set("current_stock_wrt", Value(0));
+			rec.set("current_stock_scrap", Value(0));
 		}
-		items.push_back(std::move(info));
+		items.push_back(std::move(rec));
 	}
 }
 
 void logistics_product_status_summary(Database *db, const string &logisticsCode, bool isInbound,
-	Vector<ProductLogisticsStatusSummary> &summary) {
+	Vector<Record> &summary) {
 	summary.clear();
 	if (!db || logisticsCode.empty()) return;
 
@@ -1249,22 +1108,31 @@ void logistics_product_status_summary(Database *db, const string &logisticsCode,
 
 	const string detPref = isInbound ? "delivery_detail." : "shipment_detail.";
 	HashMap<int, size_t> pidToIndex;
+	struct StatusAgg {
+		int avail = 0, warr = 0, scrap = 0, out = 0;
+	};
+	Vector<StatusAgg> aggs;
+
 	for (size_t i = 0; i < batchDetails.size(); ++i) {
 		const auto &r = batchDetails[i];
 		int pid = getInt(r, "product_id", 0);
 		if (pid <= 0) continue;
 
-		ProductLogisticsStatusSummary item;
-		item.productId = pid;
-		item.productCode = getValStr(r, "product.product_code");
-		if (item.productCode.empty()) item.productCode = getValStr(r, "product_code");
-		item.productName = getValStr(r, "product.product_name");
-		if (item.productName.empty()) item.productName = getValStr(r, "product_name");
-		item.batchQty = getInt(r, detPref + "received_quantity", getInt(r, "received_quantity", 0));
-		item.actualQty = getInt(r, detPref + "actual_quantity", getInt(r, "actual_quantity", 0));
+		string pCode = getValStr(r, "product.product_code");
+		if (pCode.empty()) pCode = getValStr(r, "product_code");
+		string pName = getValStr(r, "product.product_name");
+		if (pName.empty()) pName = getValStr(r, "product_name");
+
+		Record rec;
+		rec.set("product_id", Value(pid));
+		rec.set("product_code", Value(pCode));
+		rec.set("product_name", Value(pName));
+		rec.set("batch_qty", Value(getInt(r, detPref + "received_quantity", getInt(r, "received_quantity", 0))));
+		rec.set("actual_qty", Value(getInt(r, detPref + "actual_quantity", getInt(r, "actual_quantity", 0))));
 
 		pidToIndex[pid] = summary.size();
-		summary.push_back(std::move(item));
+		summary.push_back(std::move(rec));
+		aggs.push_back(StatusAgg{});
 	}
 
 	Vector<Record> unitHistories;
@@ -1273,33 +1141,34 @@ void logistics_product_status_summary(Database *db, const string &logisticsCode,
 		const auto &uRec = unitHistories[i];
 		int pid = getInt(uRec, "product_id", 0);
 		if (!pidToIndex.contains(pid)) continue;
-		auto &dst = summary[pidToIndex[pid]];
+		auto &agg = aggs[pidToIndex[pid]];
 		string st = getValStr(uRec, "curr_status");
 		string oldSt = getValStr(uRec, "old_status");
 
-		if (st == "AVAILABLE") dst.availableQty++;
-		else if (st == "WARRANTY") dst.warrantyQty++;
-		else if (st == "SCRAPPED") dst.scrappedQty++;
+		if (st == "AVAILABLE") agg.avail++;
+		else if (st == "WARRANTY") agg.warr++;
+		else if (st == "SCRAPPED") agg.scrap++;
 		else if (st == "OUT") {
-			dst.outQty++;
-			if (oldSt == "WARRANTY") dst.warrantyQty++;
-			else if (oldSt == "SCRAPPED") dst.scrappedQty++;
-			else dst.availableQty++;
+			agg.out++;
+			if (oldSt == "WARRANTY") agg.warr++;
+			else if (oldSt == "SCRAPPED") agg.scrap++;
+			else agg.avail++;
 		}
+	}
+
+	for (size_t i = 0; i < summary.size(); ++i) {
+		summary[i].set("available_qty", Value(aggs[i].avail));
+		summary[i].set("warranty_qty", Value(aggs[i].warr));
+		summary[i].set("scrapped_qty", Value(aggs[i].scrap));
+		summary[i].set("out_qty", Value(aggs[i].out));
 	}
 }
 
 // ========================================================
 // 17. INVENTORY CHECK & ADJUSTMENT QUERIES
 // ========================================================
-void inventory_check_query(Database *db, Vector<Record> &results) {
-	inventory_check_query_impl(db, results, "", false, Value(), Value());
-}
-void inventory_check_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
-	inventory_check_query_impl(db, results, indexedColumn, false, val, Value());
-}
 void inventory_check_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &minVal, const Value &maxVal) {
-	inventory_check_query_impl(db, results, indexedColumn, true, minVal, maxVal);
+	inventory_check_query_impl(db, results, indexedColumn, !isNull(minVal) && !isNull(maxVal), minVal, maxVal);
 }
 
 void inventory_check_quantity_query(Database *db, int checkId, Vector<Record> &results) {
@@ -1387,14 +1256,8 @@ void inventory_check_unit_query(Database *db, int checkId, Vector<Record> &resul
 	}
 }
 
-void adjustment_movement_query(Database *db, Vector<Record> &results) {
-	adjustment_movement_query_impl(db, results, "", false, Value(), Value());
-}
-void adjustment_movement_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &val) {
-	adjustment_movement_query_impl(db, results, indexedColumn, false, val, Value());
-}
 void adjustment_movement_query(Database *db, Vector<Record> &results, const string &indexedColumn, const Value &minVal, const Value &maxVal) {
-	adjustment_movement_query_impl(db, results, indexedColumn, true, minVal, maxVal);
+	adjustment_movement_query_impl(db, results, indexedColumn, !isNull(minVal) && !isNull(maxVal), minVal, maxVal);
 }
 
 void adjust_movement_detail_query(Database *db, int adjustId, Vector<Record> &results) {
@@ -1442,41 +1305,31 @@ void is_sold_changing_query(Database *db, Vector<Record> &results, int productId
 // ========================================================
 // 18. UI & BUSINESS HELPERS
 // ========================================================
-bool resolve_order_info_by_code(Database *db, const string &orderCode, bool isInbound,
-	int &txnId, string &status, string &orderDate, string &note) {
-	txnId = 0; status.clear(); orderDate.clear(); note.clear();
+bool get_order_by_code(Database *db, const string &orderCode, bool isInbound, Record &outOrder) {
+	outOrder = Record();
 	if (!db || orderCode.empty()) return false;
 	const Table *tbl = db->getTable(isInbound ? "inbound_transaction" : "outbound_transaction");
 	if (!tbl) return false;
 	string codeCol = isInbound ? "inbound_code" : "outbound_code";
 	string pkCol = tbl->getPrimaryKeyColumn();
 	for (const auto &r : tbl->view(codeCol, Value(orderCode))) {
-		txnId = getInt(r, pkCol);
+		int txnId = getInt(r, pkCol);
 		if (txnId <= 0 && !isInbound) txnId = getOutboundTxnId(r);
-		status = getValStr(r, "status");
-		orderDate = getValStr(r, "order_at");
-		note = getValStr(r, "note");
+		outOrder.set("txn_id", Value(txnId));
+		outOrder.set("type", Value(getValStr(r, "type")));
+		outOrder.set("status", Value(getValStr(r, "status")));
+		outOrder.set("order_at", Value(getValStr(r, "order_at")));
+		outOrder.set("source_code", Value(getValStr(r, "source_code")));
+		outOrder.set("note", Value(getValStr(r, "note")));
 		return true;
 	}
 	return false;
 }
 
-string get_order_status_by_code(Database *db, const string &orderCode, bool isInbound) {
-	if (orderCode.empty()) return "";
-	return lookupFirstStr(db, isInbound ? "inbound_transaction" : "outbound_transaction",
-		isInbound ? "inbound_code" : "outbound_code", Value(orderCode), "status");
-}
-
-string get_order_source_code_by_code(Database *db, const string &orderCode, bool isInbound) {
-	if (orderCode.empty()) return "";
-	return lookupFirstStr(db, isInbound ? "inbound_transaction" : "outbound_transaction",
-		isInbound ? "inbound_code" : "outbound_code", Value(orderCode), "source_code");
-}
-
 int resolve_logistics_id_by_code(Database *db, const string &logisticsCode, bool isInbound) {
-	if (logisticsCode.empty()) return 0;
-	return lookupFirstInt(db, isInbound ? "delivery" : "shipment",
-		isInbound ? "delivery_code" : "shipment_code", Value(logisticsCode), "", 0);
+	if (!db || logisticsCode.empty()) return 0;
+	const Table *t = db->getTable(isInbound ? "delivery" : "shipment");
+	return valueIntOr(findFirstValue(t, isInbound ? "delivery_code" : "shipment_code", Value(logisticsCode)), 0);
 }
 
 int search_single_product(Database *db, const string &keyword, bool &isSoldOut) {
@@ -1548,13 +1401,13 @@ bool get_product_display_info(Database *db, int productId, string &productCode, 
 }
 
 int resolve_product_id_by_code(Database *db, const string &productCode) {
-	if (productCode.empty()) return -1;
-	return lookupFirstInt(db, "product", "product_code", Value(productCode), "product_id", -1);
+	if (!db || productCode.empty()) return -1;
+	return valueIntOr(findFirstValue(db->getTable("product"), "product_code", Value(productCode), "product_id"), -1);
 }
 
 int resolve_customer_id_by_code(Database *db, const string &customerCode) {
-	if (customerCode.empty()) return -1;
-	return lookupFirstInt(db, "customer", "customer_code", Value(customerCode), "customer_id", -1);
+	if (!db || customerCode.empty()) return -1;
+	return valueIntOr(findFirstValue(db->getTable("customer"), "customer_code", Value(customerCode), "customer_id"), -1);
 }
 
 bool is_brand_referenced_by_product(Database *db, const string &brandName) {
@@ -1608,28 +1461,10 @@ void get_order_progress_summary(Database *db, int txnId, bool isInbound,
 	}
 }
 
-int get_first_shipment_id_for_order(Database *db, const string &outboundCode) {
-	if (!db || outboundCode.empty()) return 0;
-	const Table *outTable = db->getTable("outbound_transaction");
-	const Table *shipTable = db->getTable("shipment");
-	if (!outTable || !shipTable) return 0;
-
-	int outId = 0;
-	for (const auto &o : outTable->view("outbound_code", Value(outboundCode))) {
-		outId = getOutboundTxnId(o);
-		break;
-	}
-	if (outId <= 0) return 0;
-	for (const auto &s : shipTable->view("outbound_transaction_id", Value(outId))) {
-		return getInt(s, "shipment_id");
-	}
-	return 0;
-}
-
 void get_check_product_ids(Database *db, const string &checkCode, Vector<int> &productIds) {
 	productIds.clear();
 	if (!db || checkCode.empty()) return;
-	int chkId = lookupFirstInt(db, "inventory_check", "check_code", Value(checkCode), "check_id", 0);
+	int chkId = valueIntOr(findFirstValue(db->getTable("inventory_check"), "check_code", Value(checkCode), "check_id"), 0);
 	const Table *cqTable = db->getTable("inventory_check_quantity");
 	if (chkId <= 0 || !cqTable) return;
 	for (const auto &cq : cqTable->view("check_id", Value(chkId))) {
@@ -1650,7 +1485,7 @@ void get_candidate_units_for_adjustment(Database *db, int productId, const strin
 	HashMap<string, bool> chkDiscrepancySerials;
 
 	if (hasChkFilter) {
-		int chkId = lookupFirstInt(db, "inventory_check", "check_code", Value(sourceCheckCode), "check_id", 0);
+		int chkId = valueIntOr(findFirstValue(db->getTable("inventory_check"), "check_code", Value(sourceCheckCode), "check_id"), 0);
 		const Table *chkUnitTbl = db->getTable("inventory_check_unit");
 		if (chkId > 0 && chkUnitTbl) {
 			HashMap<int, int> qIdToPid = buildCheckQtyToProductMap(db->getTable("inventory_check_quantity"), chkId);
@@ -1721,25 +1556,6 @@ void adjustment_units_history_query(Database *db, int adjustId, Vector<Record> &
 	}
 }
 
-int get_first_logistics_id_for_check_source(Database *db, const string &checkCode, bool isInbound) {
-	if (!db || checkCode.empty()) return 0;
-	const Table *ordTbl = db->getTable(isInbound ? "inbound_transaction" : "outbound_transaction");
-	const Table *logTbl = db->getTable(isInbound ? "delivery" : "shipment");
-	if (!ordTbl || !logTbl) return 0;
-
-	string fkCol = isInbound ? "inbound_transaction_id" : "outbound_transaction_id";
-	string logPk = logTbl->getPrimaryKeyColumn();
-	string ordPk = ordTbl->getPrimaryKeyColumn();
-	for (const auto &ord : ordTbl->view("source_code", Value(checkCode))) {
-		int ordId = getInt(ord, ordPk);
-		if (ordId <= 0 && !isInbound) ordId = getOutboundTxnId(ord);
-		if (ordId > 0) {
-			for (const auto &log : logTbl->view(fkCol, Value(ordId))) return getInt(log, logPk);
-		}
-	}
-	return 0;
-}
-
 void get_candidate_units_for_order_dispatch(Database *db, int productId, const string &sourceCheckCode,
 	const Vector<string> &excludeList, Vector<Record> &results) {
 	results.clear();
@@ -1752,7 +1568,7 @@ void get_candidate_units_for_order_dispatch(Database *db, int productId, const s
 	HashMap<string, bool> chkMissingSerials;
 
 	if (hasChkFilter) {
-		int chkId = lookupFirstInt(db, "inventory_check", "check_code", Value(sourceCheckCode), "check_id", 0);
+		int chkId = valueIntOr(findFirstValue(db->getTable("inventory_check"), "check_code", Value(sourceCheckCode), "check_id"), 0);
 		const Table *chkUnitTbl = db->getTable("inventory_check_unit");
 		if (chkId > 0 && chkUnitTbl) {
 			HashMap<int, int> qIdToPid = buildCheckQtyToProductMap(db->getTable("inventory_check_quantity"), chkId);
@@ -1803,9 +1619,9 @@ bool get_check_consequential_codes(Database *db, const string &checkCode,
 	string &inboundCode, string &outboundCode, string &adjustCode) {
 	inboundCode.clear(); outboundCode.clear(); adjustCode.clear();
 	if (!db || checkCode.empty()) return false;
-	inboundCode = lookupFirstStr(db, "inbound_transaction", "source_code", Value(checkCode), "inbound_code");
-	outboundCode = lookupFirstStr(db, "outbound_transaction", "source_code", Value(checkCode), "outbound_code");
-	adjustCode = lookupFirstStr(db, "adjustment_movement", "source_code", Value(checkCode), "adjust_code");
+	inboundCode = valueStrOrEmpty(findFirstValue(db->getTable("inbound_transaction"), "source_code", Value(checkCode), "inbound_code"));
+	outboundCode = valueStrOrEmpty(findFirstValue(db->getTable("outbound_transaction"), "source_code", Value(checkCode), "outbound_code"));
+	adjustCode = valueStrOrEmpty(findFirstValue(db->getTable("adjustment_movement"), "source_code", Value(checkCode), "adjust_code"));
 	return (!inboundCode.empty() || !outboundCode.empty() || !adjustCode.empty());
 }
 
@@ -1848,19 +1664,6 @@ string find_active_inventory_check_for_product(Database *db, int productId) {
 	pids.push_back(productId);
 	int conflictPid = 0;
 	return find_active_inventory_check_for_products(db, pids, conflictPid);
-}
-
-bool get_unit_live_info_by_serial(Database *db, const string &serial, int &outProductId, string &outStatus) {
-	outProductId = -1; outStatus.clear();
-	if (!db || serial.empty()) return false;
-	const Table *unitTbl = db->getTable("unit_inventory");
-	if (!unitTbl) return false;
-	for (const auto &u : unitTbl->view("serial", Value(serial))) {
-		outProductId = getInt(u, "product_id", -1);
-		outStatus = getValStr(u, "status");
-		return true;
-	}
-	return false;
 }
 
 bool search_products_for_picker(Database *db, const string &keyword, const string &categoryFilter,
@@ -1924,23 +1727,13 @@ bool search_products_for_picker(Database *db, const string &keyword, const strin
 	return !results.empty();
 }
 
-void get_all_category_names(Database *db, Vector<string> &categories) {
-	categories.clear();
-	const Table *tbl = db ? db->getTable("category") : nullptr;
+void get_column_values(Database *db, const string &tableName, const string &columnName, Vector<string> &outValues) {
+	outValues.clear();
+	const Table *tbl = (db && !tableName.empty() && !columnName.empty()) ? db->getTable(tableName) : nullptr;
 	if (!tbl) return;
 	for (const auto &r : tbl->view()) {
-		string name = getValStr(r, "category_name");
-		if (!name.empty()) categories.push_back(name);
-	}
-}
-
-void get_all_brand_names(Database *db, Vector<string> &brands) {
-	brands.clear();
-	const Table *tbl = db ? db->getTable("brand") : nullptr;
-	if (!tbl) return;
-	for (const auto &r : tbl->view()) {
-		string name = getValStr(r, "brand");
-		if (!name.empty()) brands.push_back(name);
+		string val = getValStr(r, columnName);
+		if (!val.empty()) outValues.push_back(val);
 	}
 }
 
