@@ -2830,7 +2830,7 @@ void MainWindow::setupCrudWiring()
                     QMessageBox::Yes | QMessageBox::No, QMessageBox::No
                 );
                 if (reply == QMessageBox::Yes) {
-                    OperationResult res = user_update::cancelInventoryCheck(db, chkId);
+                    OperationResult res = user_update::updateStatus(db, "inventory_check", chkId, "CANCELLED");
                     if (res.success) {
                         notifyDataChanged("Đã hủy đợt kiểm kê: " + QString::fromStdString(code));
                     } else {
@@ -2883,7 +2883,7 @@ void MainWindow::setupCrudWiring()
                     QMessageBox::Yes | QMessageBox::No
                 );
                 if (rep != QMessageBox::Yes) return;
-                OperationResult res = user_update::cancelAdjustmentMovement(db, adjId);
+                OperationResult res = user_update::updateStatus(db, "adjustment_movement", adjId, "CANCELLED");
                 if (!res.success) {
                     QMessageBox::critical(this, "Lỗi hủy phiếu", QString::fromStdString(res.message));
                     return;

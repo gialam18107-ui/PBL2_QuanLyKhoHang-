@@ -1731,7 +1731,7 @@ void TransactionStatusDialog::onSave()
         }
     }
 
-    OperationResult res = user_update::updateTransactionStatus(db, tableName, txnId, newStatus);
+    OperationResult res = user_update::updateStatus(db, tableName, txnId, newStatus);
     if (!res.success) {
         QMessageBox::critical(this, "Không thể cập nhật trạng thái", QString::fromStdString(res.message));
         return;
@@ -6290,10 +6290,13 @@ void UnitEntryDialog::onSaveChanges()
 
     int savedPendingOutCount = 0;
     if (pendingOutCount > 0) {
-        Vector<user_update::BatchDispatchUnitEntry> entries;
+        Vector<Record> entries;
         entries.reserve(pendingOutboundUnits.size());
         for (const auto& u : pendingOutboundUnits) {
-            entries.push_back({u.productId, u.serial});
+            Record e;
+            e.set("product_id", u.productId);
+            e.set("serial", u.serial);
+            entries.push_back(std::move(e));
         }
 
         OperationResult res = user_update::dispatchUnitsForShipmentBatch(db, logId, entries);

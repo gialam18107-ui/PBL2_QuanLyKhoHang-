@@ -55,7 +55,7 @@ int main() {
             }
         }
         for (size_t i = 0; i < openCheckIds.size(); ++i) {
-            user_update::updateInventoryCheckStatus(&db, openCheckIds[i], "COMPLETED");
+            user_update::updateStatus(&db, "inventory_check", openCheckIds[i], "COMPLETED");
         }
     }
     cout << "[+] Database loaded successfully: " << db.getTableCount() << " tables.\n";
@@ -177,7 +177,7 @@ int main() {
     // --------------------------------------------------------
     printHeader("TEST 3: Generate Adjustments from Check Discrepancy");
     // Transition check to COMPLETED to satisfy Rule 5.2 Mandatory Completed Status Gate
-    OperationResult rCompQuan = user_update::completeInventoryCheck(&db, chkId);
+    OperationResult rCompQuan = user_update::updateStatus(&db, "inventory_check", chkId, "COMPLETED");
     assert(rCompQuan.success);
 
     OperationResult rGenAdj = user_create::createAdjustmentsFromCheck(&db, chkId, "2026-11-01");
@@ -202,7 +202,7 @@ int main() {
     int adjOutId = latestAdjOut.has("outbound_trainsaction_id")
                  ? safeGetInt(latestAdjOut, "outbound_trainsaction_id")
                  : safeGetInt(latestAdjOut, "outbound_transaction_id");
-    OperationResult rNote = user_update::updateTransactionNote(&db, "outbound_transaction", adjOutId, "Ghi chú di?u ch?nh ki?m kê c?p nh?t m?i");
+    OperationResult rNote = user_update::updateNote(&db, "outbound_transaction", adjOutId, "Ghi chú di?u ch?nh ki?m kê c?p nh?t m?i");
     if (!rNote.success) cout << "[-] rNote failed: " << rNote.message << ", adjOutId=" << adjOutId << endl;
     assert(rNote.success);
     const Record* updatedAdjOut = outTxnTbl->getRecordById(adjOutId);
@@ -231,7 +231,12 @@ int main() {
 
     // Update scanned status of first unit from AVAILABLE -> WARRANTY
     int firstCuId = safeGetInt(checkUnits[0], "check_unit_id");
-    OperationResult rScan = user_update::updateInventoryCheckUnit(&db, firstCuId, "WARRANTY");
+    Record scanMod;
+    scanMod.set("check_unit_id", firstCuId);
+    scanMod.set("scanned_status", std::string("WARRANTY"));
+    Vector<Record> scanMods;
+    scanMods.push_back(std::move(scanMod));
+    OperationResult rScan = user_update::saveInventoryCheckBatch(&db, unitChkId, scanMods, {});
     assert(rScan.success);
 
     // Verify auto-sync onto inventory_check_quantity
@@ -246,7 +251,7 @@ int main() {
     // TEST 5: Complete Check and Verify Immutability
     // --------------------------------------------------------
     printHeader("TEST 5: Complete Check & Verify Immutability Lock");
-    OperationResult rComp = user_update::completeInventoryCheck(&db, unitChkId);
+    OperationResult rComp = user_update::updateStatus(&db, "inventory_check", unitChkId, "COMPLETED");
     assert(rComp.success);
 
     // Attempting to modify completed check: MUST BE REJECTED
@@ -271,13 +276,13 @@ int main() {
     cout << "[+] Created test adjustment movement ID: " << testAdjId << endl;
 
     // 6.2 Cancel movement when PENDING with 0 progress: MUST SUCCEED
-    OperationResult rCancelMov = user_update::cancelAdjustmentMovement(&db, testAdjId);
+    OperationResult rCancelMov = user_update::updateStatus(&db, "adjustment_movement", testAdjId, "CANCELLED");
     cout << "  - Cancelling PENDING movement with 0 progress: " << (rCancelMov.success ? "SUCCESS" : "FAILED")
          << " | Msg: " << rCancelMov.message << endl;
     assert(rCancelMov.success);
 
     // 6.3 Attempting to reopen CANCELLED movement: MUST BE REJECTED
-    OperationResult rReopen = user_update::updateAdjustmentMovementStatus(&db, testAdjId, "PENDING");
+    OperationResult rReopen = user_update::updateStatus(&db, "adjustment_movement", testAdjId, "PENDING");
     cout << "  - Reopening CANCELLED movement: " << (rReopen.success ? "FAILED" : "REJECTED (EXPECTED)")
          << " | Msg: " << rReopen.message << endl;
     assert(!rReopen.success);
@@ -288,17 +293,17 @@ int main() {
     OperationResult rMov2 = user_create::createAdjustmentMovement(&db, "", "DAMAGED", "2026-11-02", movItems2, "Test under-fulfilled complete");
     assert(rMov2.success);
     int testAdjId2 = rMov2.affectedCount;
-    OperationResult rCompleteMov = user_update::updateAdjustmentMovementStatus(&db, testAdjId2, "COMPLETED");
+    OperationResult rCompleteMov = user_update::updateStatus(&db, "adjustment_movement", testAdjId2, "COMPLETED");
     cout << "  - Completing under-fulfilled movement to COMPLETED: " << (rCompleteMov.success ? "SUCCESS" : "FAILED")
          << " | Msg: " << rCompleteMov.message << endl;
     assert(rCompleteMov.success);
 
     // 6.5 Attempting to execute unit on COMPLETED movement: MUST BE REJECTED
-    Vector<user_update::AdjustUnitEntry> testUnits;
-    user_update::AdjustUnitEntry entry;
-    entry.adjustDetailId = 1;
-    entry.serial = "DUMMY-SN";
-    testUnits.push_back(entry);
+    Vector<Record> testUnits;
+    Record entry;
+    entry.set("adjust_detail_id", 1);
+    entry.set("serial", std::string("DUMMY-SN"));
+    testUnits.push_back(std::move(entry));
     OperationResult rExecCompleted = user_update::executeAdjustmentMovementUnits(&db, testAdjId2, testUnits);
     cout << "  - Executing units on COMPLETED movement: " << (rExecCompleted.success ? "FAILED" : "REJECTED (EXPECTED)")
          << " | Msg: " << rExecCompleted.message << endl;
@@ -331,7 +336,7 @@ int main() {
     std::string delCode = std::get<std::string>(delRecs[0].get("delivery_code"));
 
     // Strict Option A: Transitioning transaction to COMPLETED while PENDING / delivery still PENDING must be REJECTED
-    OperationResult rPremature = user_update::updateTransactionStatus(&db, "inbound_transaction", inTxnId, "COMPLETED");
+    OperationResult rPremature = user_update::updateStatus(&db, "inbound_transaction", inTxnId, "COMPLETED");
     cout << "  - Premature COMPLETED while PENDING/delivery open: " << (rPremature.success ? "FAILED" : "REJECTED (EXPECTED)")
          << " | Msg: " << rPremature.message << endl;
     assert(!rPremature.success);
@@ -353,13 +358,13 @@ int main() {
     assert(rCompDel.success);
 
     // Now parent is PROCESSING and all child deliveries are terminal -> COMPLETED succeeds (even under-fulfilled)
-    OperationResult rConfirmTxn = user_update::updateTransactionStatus(&db, "inbound_transaction", inTxnId, "COMPLETED");
+    OperationResult rConfirmTxn = user_update::updateStatus(&db, "inbound_transaction", inTxnId, "COMPLETED");
     cout << "  - Transitioning under-fulfilled inbound transaction to COMPLETED (all batches closed): " << (rConfirmTxn.success ? "SUCCESS" : "FAILED")
          << " | Msg: " << rConfirmTxn.message << endl;
     assert(rConfirmTxn.success);
 
     // Editing note on COMPLETED transaction must be REJECTED
-    OperationResult rNoteLocked = user_update::updateTransactionNote(&db, "inbound_transaction", inTxnId, "Should fail");
+    OperationResult rNoteLocked = user_update::updateNote(&db, "inbound_transaction", inTxnId, "Should fail");
     cout << "  - Updating note on COMPLETED transaction: " << (rNoteLocked.success ? "FAILED" : "REJECTED (EXPECTED)")
          << " | Msg: " << rNoteLocked.message << endl;
     assert(!rNoteLocked.success);
@@ -401,11 +406,11 @@ int main() {
     assert(!dRecs3.empty());
     int dId3 = safeGetInt(dRecs3[0], "adjust_detail_id");
 
-    Vector<user_update::AdjustUnitEntry> partialEntries;
-    user_update::AdjustUnitEntry ent;
-    ent.adjustDetailId = dId3;
-    ent.serial = validSerial;
-    partialEntries.push_back(ent);
+    Vector<Record> partialEntries;
+    Record ent;
+    ent.set("adjust_detail_id", dId3);
+    ent.set("serial", validSerial);
+    partialEntries.push_back(std::move(ent));
 
     OperationResult rPartialExec = user_update::executeAdjustmentMovementUnits(&db, testAdjId3, partialEntries);
     cout << "  - Partial execution of adjustment movement (1 of 2 units): " << (rPartialExec.success ? "SUCCESS" : "FAILED")
@@ -435,7 +440,7 @@ int main() {
     int purDelId = safeGetInt(purDels[0], "delivery_id");
 
     // Cancel the inbound order: MUST SUCCEED and CASCADE delivery to CANCELLED
-    OperationResult rCancelInbound = user_update::updateTransactionStatus(&db, "inbound_transaction", purTxnId, "CANCELLED");
+    OperationResult rCancelInbound = user_update::updateStatus(&db, "inbound_transaction", purTxnId, "CANCELLED");
     cout << "  - Cancelling PENDING inbound order: " << (rCancelInbound.success ? "SUCCESS" : "FAILED")
          << " | Msg: " << rCancelInbound.message << endl;
     assert(rCancelInbound.success);
@@ -447,7 +452,7 @@ int main() {
     assert(delStAfter == "CANCELLED");
 
     // Reverting CANCELLED transaction back to PENDING: MUST FAIL
-    OperationResult rReopenInbound = user_update::updateTransactionStatus(&db, "inbound_transaction", purTxnId, "PENDING");
+    OperationResult rReopenInbound = user_update::updateStatus(&db, "inbound_transaction", purTxnId, "PENDING");
     cout << "  - Reverting CANCELLED inbound transaction to PENDING: " << (rReopenInbound.success ? "FAILED" : "REJECTED (EXPECTED)")
          << " | Msg: " << rReopenInbound.message << endl;
     assert(!rReopenInbound.success);
@@ -468,19 +473,19 @@ int main() {
                   : safeGetInt(sellTxnRecs[0], "outbound_transaction_id");
 
     // Transition to PROCESSING: MUST SUCCEED
-    OperationResult rProcOut = user_update::updateTransactionStatus(&db, "outbound_transaction", sellTxnId, "PROCESSING");
+    OperationResult rProcOut = user_update::updateStatus(&db, "outbound_transaction", sellTxnId, "PROCESSING");
     cout << "  - Transitioning outbound transaction to PROCESSING: " << (rProcOut.success ? "SUCCESS" : "FAILED")
          << " | Msg: " << rProcOut.message << endl;
     assert(rProcOut.success);
 
     // Attempting to cancel when PROCESSING: MUST FAIL
-    OperationResult rCancelProcOut = user_update::updateTransactionStatus(&db, "outbound_transaction", sellTxnId, "CANCELLED");
+    OperationResult rCancelProcOut = user_update::updateStatus(&db, "outbound_transaction", sellTxnId, "CANCELLED");
     cout << "  - Cancelling outbound transaction while in PROCESSING: " << (rCancelProcOut.success ? "FAILED" : "REJECTED (EXPECTED)")
          << " | Msg: " << rCancelProcOut.message << endl;
     assert(!rCancelProcOut.success);
 
     // Attempting to revert from PROCESSING to PENDING: MUST FAIL
-    OperationResult rRevertProcOut = user_update::updateTransactionStatus(&db, "outbound_transaction", sellTxnId, "PENDING");
+    OperationResult rRevertProcOut = user_update::updateStatus(&db, "outbound_transaction", sellTxnId, "PENDING");
     cout << "  - Reverting outbound transaction from PROCESSING to PENDING: " << (rRevertProcOut.success ? "FAILED" : "REJECTED (EXPECTED)")
          << " | Msg: " << rRevertProcOut.message << endl;
     assert(!rRevertProcOut.success);

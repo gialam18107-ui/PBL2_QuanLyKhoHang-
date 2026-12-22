@@ -2282,7 +2282,7 @@ void AdjustmentMovementDetailDialog::onEditNoteClicked()
     );
     if (!ok) return;
 
-    OperationResult res = user_update::updateAdjustmentMovementNote(db, adjustId, newNote.trimmed().toStdString());
+    OperationResult res = user_update::updateNote(db, "adjustment_movement", adjustId, newNote.trimmed().toStdString());
     if (!res.success) {
         QMessageBox::critical(this, "Không thể cập nhật ghi chú", QString::fromStdString(res.message));
         return;
@@ -2313,7 +2313,7 @@ void AdjustmentMovementDetailDialog::onStatusComboChanged(int index)
         return;
     }
 
-    OperationResult res = user_update::updateAdjustmentMovementStatus(db, adjustId, newSt.toStdString());
+    OperationResult res = user_update::updateStatus(db, "adjustment_movement", adjustId, newSt.toStdString());
     if (!res.success) {
         QMessageBox::warning(this, "Lỗi cập nhật trạng thái", QString("Không thể đổi trạng thái phiếu điều chỉnh:\n%1").arg(QString::fromStdString(res.message)));
         rebuildStatusComboOptions();
@@ -2354,7 +2354,7 @@ void AdjustmentMovementDetailDialog::onCancelMovement()
     );
     if (rep != QMessageBox::Yes) return;
 
-    OperationResult res = user_update::cancelAdjustmentMovement(db, adjustId);
+    OperationResult res = user_update::updateStatus(db, "adjustment_movement", adjustId, "CANCELLED");
     if (!res.success) {
         QMessageBox::critical(this, "Không thể hủy", QString::fromStdString(res.message));
         return;
@@ -2624,12 +2624,12 @@ void AdjustmentMovementDetailDialog::onConfirmSaveUnits()
     );
     if (ans != QMessageBox::Yes) return;
 
-    Vector<user_update::AdjustUnitEntry> entries;
+    Vector<Record> entries;
     for (const auto& s : stagedUnits) {
-        user_update::AdjustUnitEntry e;
-        e.adjustDetailId = s.adjustDetailId;
-        e.serial = s.serial.toStdString();
-        entries.push_back(e);
+        Record e;
+        e.set("adjust_detail_id", s.adjustDetailId);
+        e.set("serial", s.serial.toStdString());
+        entries.push_back(std::move(e));
     }
 
     OperationResult res = user_update::executeAdjustmentMovementUnits(db, adjustId, entries);
@@ -2691,7 +2691,7 @@ void AdjustmentMovementDetailDialog::onFinalizeMovement()
         return;
     }
 
-    OperationResult res = user_update::updateAdjustmentMovementStatus(db, adjustId, "COMPLETED");
+    OperationResult res = user_update::updateStatus(db, "adjustment_movement", adjustId, "COMPLETED");
     if (!res.success) {
         QMessageBox::critical(this, "Lỗi hoàn tất", QString::fromStdString(res.message));
         return;

@@ -2057,7 +2057,7 @@ void TransactionHubWidget::onEditOrderNoteClicked()
     if (!ok) return;
 
     std::string targetTable = (hubType == HubType::INBOUND) ? "inbound_transaction" : "outbound_transaction";
-    OperationResult res = user_update::updateTransactionNote(db, targetTable, txnId, newNote.trimmed().toStdString());
+    OperationResult res = user_update::updateNote(db, targetTable, txnId, newNote.trimmed().toStdString());
     if (!res.success) {
         QMessageBox::critical(this, "Không thể cập nhật ghi chú", QString::fromStdString(res.message));
         return;

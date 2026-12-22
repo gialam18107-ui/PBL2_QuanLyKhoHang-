@@ -39,8 +39,8 @@ struct QuanCount {
 OperationResult saveInventoryCheckBatchDirect(
     Database* db,
     int checkId,
-    const Vector<user_update::BatchCheckUnitUpdate>& modifiedUnits,
-    const Vector<user_update::BatchCheckUnitSurplus>& surplusUnits
+    const Vector<Record>& modifiedUnits,
+    const Vector<Record>& surplusUnits
 ) {
     return user_update::saveInventoryCheckBatch(db, checkId, modifiedUnits, surplusUnits);
 }
@@ -69,7 +69,7 @@ int main() {
             }
         }
         for (size_t i = 0; i < openCheckIds.size(); ++i) {
-            user_update::updateInventoryCheckStatus(&db, openCheckIds[i], "COMPLETED");
+            user_update::updateStatus(&db, "inventory_check", openCheckIds[i], "COMPLETED");
         }
     }
     cout << "[+] Nap CSDL: " << db.getTableCount() << " bang ("
@@ -109,29 +109,29 @@ int main() {
     size_t targetMod1 = (cuView1.size() < 2000) ? cuView1.size() : 2000;
     size_t targetSur1 = TOTAL_COMPONENTS - targetMod1;
 
-    Vector<user_update::BatchCheckUnitUpdate> mod1;
+    Vector<Record> mod1;
     mod1.reserve(targetMod1);
     size_t modCount1 = 0;
     for (const auto& u : cuView1) {
         if (modCount1 >= targetMod1) break;
-        user_update::BatchCheckUnitUpdate m;
-        m.checkUnitId = safeGetInt(u, "check_unit_id");
-        m.scannedStatus = (modCount1 % 3 == 0) ? "AVAILABLE" : (modCount1 % 3 == 1 ? "WARRANTY" : "SCRAPPED");
-        mod1.push_back(m);
+        Record m;
+        m.set("check_unit_id", safeGetInt(u, "check_unit_id"));
+        m.set("scanned_status", std::string((modCount1 % 3 == 0) ? "AVAILABLE" : (modCount1 % 3 == 1 ? "WARRANTY" : "SCRAPPED")));
+        mod1.push_back(std::move(m));
         modCount1++;
     }
 
-    Vector<user_update::BatchCheckUnitSurplus> sur1;
+    Vector<Record> sur1;
     sur1.reserve(targetSur1);
     for (size_t i = 1; i <= targetSur1; ++i) {
-        user_update::BatchCheckUnitSurplus s;
-        s.checkQuantityId = cqIds1[i % cqIds1.size()];
+        Record s;
+        s.set("check_quantity_id", cqIds1[i % cqIds1.size()]);
         char buf[32];
         snprintf(buf, sizeof(buf), "SN-S1%05zu", i);
-        s.serial = buf;
-        s.systemStatus = (i % 2 == 0) ? "" : "OUT";
-        s.scannedStatus = (i % 3 == 0) ? "AVAILABLE" : (i % 3 == 1 ? "WARRANTY" : "SCRAPPED");
-        sur1.push_back(s);
+        s.set("serial", std::string(buf));
+        s.set("system_status", std::string((i % 2 == 0) ? "" : "OUT"));
+        s.set("scanned_status", std::string((i % 3 == 0) ? "AVAILABLE" : (i % 3 == 1 ? "WARRANTY" : "SCRAPPED")));
+        sur1.push_back(std::move(s));
     }
 
     cout << "[+] Bat dau chay Test 1 voi " << TOTAL_COMPONENTS << " linh kien...\n";
@@ -147,7 +147,7 @@ int main() {
     cout << "  - Toc do xu ly                 : " << fixed << setprecision(1) << thg1 << " linh kien/giay\n";
 
     // Hoan thanh dot kiem 1 de giai phong Stock Freeze truoc khi tao dot kiem 2 trung san pham
-    OperationResult comp1 = user_update::completeInventoryCheck(&db, checkId1);
+    OperationResult comp1 = user_update::updateStatus(&db, "inventory_check", checkId1, "COMPLETED");
     assert(comp1.success);
 
     // -------------------------------------------------------------
@@ -171,29 +171,29 @@ int main() {
     size_t targetMod2 = (cuView2.size() < 2000) ? cuView2.size() : 2000;
     size_t targetSur2 = TOTAL_COMPONENTS - targetMod2;
 
-    Vector<user_update::BatchCheckUnitUpdate> mod2;
+    Vector<Record> mod2;
     mod2.reserve(targetMod2);
     size_t modCount2 = 0;
     for (const auto& u : cuView2) {
         if (modCount2 >= targetMod2) break;
-        user_update::BatchCheckUnitUpdate m;
-        m.checkUnitId = safeGetInt(u, "check_unit_id");
-        m.scannedStatus = (modCount2 % 3 == 0) ? "AVAILABLE" : (modCount2 % 3 == 1 ? "WARRANTY" : "SCRAPPED");
-        mod2.push_back(m);
+        Record m;
+        m.set("check_unit_id", safeGetInt(u, "check_unit_id"));
+        m.set("scanned_status", std::string((modCount2 % 3 == 0) ? "AVAILABLE" : (modCount2 % 3 == 1 ? "WARRANTY" : "SCRAPPED")));
+        mod2.push_back(std::move(m));
         modCount2++;
     }
 
-    Vector<user_update::BatchCheckUnitSurplus> sur2;
+    Vector<Record> sur2;
     sur2.reserve(targetSur2);
     for (size_t i = 1; i <= targetSur2; ++i) {
-        user_update::BatchCheckUnitSurplus s;
-        s.checkQuantityId = cqIds2[i % cqIds2.size()];
+        Record s;
+        s.set("check_quantity_id", cqIds2[i % cqIds2.size()]);
         char buf[32];
         snprintf(buf, sizeof(buf), "SN-S2%05zu", i);
-        s.serial = buf;
-        s.systemStatus = (i % 2 == 0) ? "" : "OUT";
-        s.scannedStatus = (i % 3 == 0) ? "AVAILABLE" : (i % 3 == 1 ? "WARRANTY" : "SCRAPPED");
-        sur2.push_back(s);
+        s.set("serial", std::string(buf));
+        s.set("system_status", std::string((i % 2 == 0) ? "" : "OUT"));
+        s.set("scanned_status", std::string((i % 3 == 0) ? "AVAILABLE" : (i % 3 == 1 ? "WARRANTY" : "SCRAPPED")));
+        sur2.push_back(std::move(s));
     }
 
     cout << "[+] Bat dau chay Test 2 voi " << TOTAL_COMPONENTS << " linh kien...\n";

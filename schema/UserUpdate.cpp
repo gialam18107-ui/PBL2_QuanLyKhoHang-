@@ -86,10 +86,10 @@ namespace user_update
             return db->insertRecord("is_sold_changing", hRec);
         }
 
-        void recalcCheckQuantityActuals(Database* db, int checkQuantityId)
+        bool recalcCheckQuantityActuals(Database* db, int checkQuantityId)
         {
             const Table* cuTbl = db ? db->getTable("inventory_check_unit") : nullptr;
-            if (!cuTbl) return;
+            if (!cuTbl) return false;
             int actAvail = 0, actWarr = 0, actScrap = 0;
             for (const auto& u : cuTbl->view("check_quantity_id", Value(checkQuantityId))) {
                 std::string st = getStr(u, "scanned_status");
@@ -101,7 +101,29 @@ namespace user_update
             cqUp.set("actual_available_quan", actAvail);
             cqUp.set("actual_warranty_quan", actWarr);
             cqUp.set("actual_scrapped_quan", actScrap);
-            db->update("inventory_check_quantity", checkQuantityId, cqUp);
+            return db->update("inventory_check_quantity", checkQuantityId, cqUp).success;
+        }
+
+        OperationResult validateProductSellingTransition(
+            Database* db,
+            int productId,
+            const Record& oldRec,
+            bool newSold
+        ) {
+            OperationResult freezeRes = checkStockFreeze(db, productId, "Tạm khóa thay đổi trạng thái kinh doanh.");
+            if (!freezeRes) return freezeRes;
+
+            if (!newSold) {
+                int total = readProductStock(&oldRec).total();
+                if (total > 0) {
+                    return OperationResult{
+                        false,
+                        "Không thể chuyển trạng thái sang Ngừng kinh doanh: Sản phẩm vẫn còn tồn kho (" + std::to_string(total) + " cái).",
+                        0
+                    };
+                }
+            }
+            return OperationResult{true, "", 0};
         }
 
         void promoteCheckIfPending(Database* db, int checkId)
@@ -133,37 +155,6 @@ namespace user_update
         // ========================================================
         // updateRecord() VALIDATION & SIDE-EFFECT HELPERS
         // ========================================================
-
-        OperationResult validateTableConstraints(
-            const Table* table,
-            const std::string& pkCol,
-            int recordId,
-            const Vector<std::string>& cols,
-            const Vector<Value>& vals
-        ) {
-            for (size_t i = 0; i < cols.size(); ++i) {
-                const std::string& colName = cols[i];
-                const Value& val = vals[i];
-
-                if (!table->getColumn(colName)) {
-                    return OperationResult{false, "Trường dữ liệu cần cập nhật không hợp lệ.", 0};
-                }
-                if (colName == pkCol) {
-                    return OperationResult{false, "Không được phép chỉnh sửa cột khóa chính '" + pkCol + "'.", 0};
-                }
-                if (table->isColumnNotNull(colName) && isNull(val)) {
-                    return OperationResult{false, "Trường '" + colName + "' bắt buộc nhập, không thể để trống.", 0};
-                }
-                if (table->isColumnUnique(colName) && !isNull(val) &&
-                    !(std::holds_alternative<std::string>(val) && std::get<std::string>(val).empty())) {
-                    for (const auto& mRec : table->view(colName, val)) {
-                        if (getInt(mRec, pkCol, -1) == recordId) continue;
-                        return OperationResult{false, "Giá trị cập nhật của trường '" + colName + "' đã tồn tại (bị trùng lặp).", 0};
-                    }
-                }
-            }
-            return OperationResult{true, "", 0};
-        }
 
         OperationResult validateTransactionUpdate(
             Database* db,
@@ -440,15 +431,8 @@ namespace user_update
                 bool oldSold = getBool(oldRecord, "is_sold", true);
                 if (oldSold == newSold) continue;
 
-                OperationResult freezeRes = checkStockFreeze(db, recordId, "Tạm khóa thay đổi trạng thái kinh doanh.");
-                if (!freezeRes) return freezeRes;
-
-                if (!newSold) {
-                    int total = readProductStock(&oldRecord).total();
-                    if (total > 0) {
-                        return OperationResult{false, "Không thể chuyển trạng thái sang Ngừng kinh doanh: Sản phẩm vẫn còn tồn kho (" + std::to_string(total) + " cái).", 0};
-                    }
-                }
+                OperationResult res = validateProductSellingTransition(db, recordId, oldRecord, newSold);
+                if (!res) return res;
             }
             return OperationResult{true, "", 0};
         }
@@ -606,11 +590,6 @@ namespace user_update
     // GENERIC RECORD UPDATE & CONVENIENCE WRAPPERS
     // ========================================================
 
-    std::string getPrimaryKeyColumn(const Table* table)
-    {
-        return table ? table->getPrimaryKeyColumn() : "";
-    }
-
     OperationResult updateRecord(
         Database* db,
         const std::string& tableName,
@@ -625,15 +604,9 @@ namespace user_update
             return OperationResult{false, "Số lượng cột và giá trị cần cập nhật không khớp.", 0};
         }
 
-        std::string pkCol = getPrimaryKeyColumn(table);
-        if (pkCol.empty()) return OperationResult{false, "Không tìm thấy thông tin định danh của dữ liệu.", 0};
-
         const Record* pOld = table->getRecordById(recordId);
         if (!pOld) return OperationResult{false, "Không tìm thấy dữ liệu tương ứng trong hệ thống.", 0};
         const Record oldRecord = *pOld;
-
-        OperationResult cRes = validateTableConstraints(table, pkCol, recordId, modifiedColumns, modifyingValues);
-        if (!cRes) return cRes;
 
         OperationResult dRes = validateDomainUpdate(db, tableName, recordId, oldRecord, modifiedColumns, modifyingValues);
         if (!dRes) return dRes;
@@ -650,48 +623,20 @@ namespace user_update
         return res;
     }
 
-    OperationResult updateAdjustmentMovementStatus(Database* db, int adjustId, const std::string& newStatus)
+    OperationResult updateStatus(Database* db, const std::string& tableName, int recordId, const std::string& newStatus)
     {
-        if (!db || adjustId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
-        return updateSingleColumn(db, "adjustment_movement", adjustId, "status", Value(newStatus));
+        if (!db || recordId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
+        return updateSingleColumn(db, tableName, recordId, "status", Value(newStatus));
     }
 
-    OperationResult updateAdjustmentMovementNote(Database* db, int adjustId, const std::string& newNote)
+    OperationResult updateNote(Database* db, const std::string& tableName, int recordId, const std::string& newNote)
     {
-        if (!db || adjustId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
-        return updateSingleColumn(db, "adjustment_movement", adjustId, "note", Value(newNote));
-    }
-
-    OperationResult updateInventoryCheckStatus(Database* db, int checkId, const std::string& newStatus)
-    {
-        if (!db || checkId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
-        return updateSingleColumn(db, "inventory_check", checkId, "status", Value(newStatus));
-    }
-
-    OperationResult cancelAdjustmentMovement(Database* db, int adjustId)
-    {
-        return updateAdjustmentMovementStatus(db, adjustId, "CANCELLED");
-    }
-
-    OperationResult updateTransactionStatus(Database* db, const std::string& tableName, int transactionId, const std::string& newStatus)
-    {
-        return updateSingleColumn(db, tableName, transactionId, "status", Value(newStatus));
-    }
-
-    OperationResult updateTransactionNote(Database* db, const std::string& tableName, int transactionId, const std::string& newNote)
-    {
-        if (!db || transactionId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
-        if (tableName != "inbound_transaction" && tableName != "outbound_transaction") {
-            return OperationResult{false, "Loại đơn hàng không hợp lệ.", 0};
+        if (!db || recordId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
+        if (tableName != "inbound_transaction" && tableName != "outbound_transaction" &&
+            tableName != "inventory_check" && tableName != "adjustment_movement") {
+            return OperationResult{false, "Loại chứng từ không hợp lệ.", 0};
         }
-        return updateSingleColumn(db, tableName, transactionId, "note", Value(newNote));
-    }
-
-    OperationResult updateLogisticsActualDate(Database* db, const std::string& tableName, int logisticsId, const std::string& actualDateStr)
-    {
-        if (tableName == "delivery") return updateSingleColumn(db, tableName, logisticsId, "delivery_at", Value(actualDateStr));
-        if (tableName == "shipment") return updateSingleColumn(db, tableName, logisticsId, "ship_at", Value(actualDateStr));
-        return OperationResult{false, "Loại đợt nhận/xuất không hợp lệ.", 0};
+        return updateSingleColumn(db, tableName, recordId, "note", Value(newNote));
     }
 
     // ========================================================
@@ -716,15 +661,8 @@ namespace user_update
             return OperationResult{true, "Trạng thái kinh doanh không thay đổi.", 0};
         }
 
-        OperationResult freezeRes = checkStockFreeze(db, productId, "Tạm khóa thay đổi trạng thái kinh doanh.");
-        if (!freezeRes) return freezeRes;
-
-        if (!isSold) {
-            int total = readProductStock(pRec).total();
-            if (total > 0) {
-                return OperationResult{false, "Không thể chuyển trạng thái sang Ngừng kinh doanh: Sản phẩm vẫn còn tồn kho (" + std::to_string(total) + " cái).", 0};
-            }
-        }
+        OperationResult validRes = validateProductSellingTransition(db, productId, *pRec, isSold);
+        if (!validRes) return validRes;
 
         TxGuard tx(db);
         if (!tx.begin()) {
@@ -804,13 +742,7 @@ namespace user_update
     {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
         if (newBrandName.empty()) return OperationResult{false, "Tên thương hiệu không được để trống.", 0};
-        const Table* brandTable = db->getTable("brand");
-        if (!brandTable) return OperationResult{false, "Dữ liệu thương hiệu không khả dụng.", 0};
-        if (!brandTable->getRecordById(brandId)) return OperationResult{false, "Không tìm thấy thương hiệu tương ứng.", 0};
-
-        Record bUp;
-        bUp.set("brand", newBrandName);
-        return db->update("brand", brandId, bUp);
+        return updateSingleColumn(db, "brand", brandId, "brand", Value(newBrandName));
     }
 
     // ========================================================
@@ -820,7 +752,7 @@ namespace user_update
     static OperationResult dispatchUnitsForShipmentBatchInternal(
         Database* db,
         int shipmentId,
-        const Vector<BatchDispatchUnitEntry>& entries,
+        const Vector<Record>& entries,
         bool manageTransaction
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
@@ -864,12 +796,13 @@ namespace user_update
         HashMap<int, Vector<std::string>> serialsByPid;
         Vector<int> orderedPids;
         for (size_t i = 0; i < entries.size(); ++i) {
-            int pid = entries[i].productId;
-            if (pid <= 0 || entries[i].serial.empty()) {
+            int pid = getInt(entries[i], "product_id", 0);
+            std::string sn = getStr(entries[i], "serial");
+            if (pid <= 0 || sn.empty()) {
                 return OperationResult{false, "Thông tin sản phẩm hoặc mã serial xuất kho không hợp lệ.", 0};
             }
             if (!serialsByPid.contains(pid)) orderedPids.push_back(pid);
-            serialsByPid[pid].push_back(entries[i].serial);
+            serialsByPid[pid].push_back(sn);
         }
 
         OperationResult freezeRes = checkStockFreeze(db, orderedPids, "Tạm khóa xuất kho cho tới khi đợt kiểm kê kết thúc.");
@@ -989,27 +922,16 @@ namespace user_update
         return OperationResult{true, "Đã xuất " + std::to_string(entries.size()) + " linh kiện cho đợt xuất này thành công!", totalAffected};
     }
 
-    OperationResult dispatchUnitsForShipmentBatch(Database* db, int shipmentId, const Vector<BatchDispatchUnitEntry>& entries)
+    OperationResult dispatchUnitsForShipmentBatch(Database* db, int shipmentId, const Vector<Record>& entries)
     {
         return dispatchUnitsForShipmentBatchInternal(db, shipmentId, entries, true);
-    }
-
-    OperationResult dispatchUnitsForShipment(Database* db, int shipmentId, int productId, const Vector<std::string>& serials)
-    {
-        if (serials.empty()) return OperationResult{false, "Danh sách serial xuất kho không được để trống.", 0};
-        Vector<BatchDispatchUnitEntry> entries;
-        entries.reserve(serials.size());
-        for (size_t i = 0; i < serials.size(); ++i) {
-            entries.push_back(BatchDispatchUnitEntry{productId, serials[i]});
-        }
-        return dispatchUnitsForShipmentBatch(db, shipmentId, entries);
     }
 
     OperationResult createAndDispatchAdjustmentOutbound(
         Database* db,
         const std::string& checkCode,
         const std::string& orderDate,
-        const Vector<BatchDispatchUnitEntry>& entries,
+        const Vector<Record>& entries,
         const std::string& note
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
@@ -1023,11 +945,11 @@ namespace user_update
         HashMap<int, int> qtyByPid;
         Vector<int> orderedPids;
         for (size_t i = 0; i < entries.size(); ++i) {
-            int pid = entries[i].productId;
+            int pid = getInt(entries[i], "product_id", 0);
             if (pid <= 0 || !prodTable->getRecordById(pid)) {
                 return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
-            if (entries[i].serial.empty()) {
+            if (getStr(entries[i], "serial").empty()) {
                 return OperationResult{false, "Mã serial cần xuất điều chỉnh không được để trống.", 0};
             }
             if (!qtyByPid.contains(pid)) {
@@ -1062,13 +984,6 @@ namespace user_update
             "Đã tạo đơn xuất điều chỉnh [" + outCode + "] và tự động xuất kho thành công " + std::to_string(entries.size()) + " linh kiện!",
             rDisp.affectedCount
         };
-    }
-
-    OperationResult dispatchUnitForShipment(Database* db, int shipmentId, int productId, const std::string& serial)
-    {
-        Vector<std::string> serials;
-        serials.push_back(serial);
-        return dispatchUnitsForShipment(db, shipmentId, productId, serials);
     }
 
     // ========================================================
@@ -1252,84 +1167,11 @@ namespace user_update
         return res;
     }
 
-    OperationResult updateInventoryCheckUnit(Database* db, int checkUnitId, const std::string& scannedStatus)
-    {
-        if (!db || checkUnitId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
-        const Table* cuTbl = db->getTable("inventory_check_unit");
-        if (!cuTbl || !db->getTable("inventory_check_quantity")) {
-            return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
-        }
-
-        const Record* cuRec = cuTbl->getRecordById(checkUnitId);
-        if (!cuRec) return OperationResult{false, "Không tìm thấy linh kiện kiểm kê tương ứng.", 0};
-
-        int cqId = getInt(cuRec, "check_quantity_id");
-        int checkId = getInt(cuRec, "check_id", 0);
-
-        TxGuard tx(db);
-        if (!tx.begin()) return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
-
-        Record cuUp;
-        cuUp.set("scanned_status", scannedStatus);
-        OperationResult rCu = db->update("inventory_check_unit", checkUnitId, cuUp);
-        if (!rCu) return rCu;
-
-        recalcCheckQuantityActuals(db, cqId);
-        promoteCheckIfPending(db, checkId);
-
-        tx.commit();
-        return OperationResult{true, "Cập nhật trạng thái quét linh kiện và đồng bộ số lượng kiểm kho thành công!", 2};
-    }
-
-    OperationResult recordSurplusCheckUnit(
-        Database* db,
-        int checkId,
-        int checkQuantityId,
-        const std::string& serial,
-        const std::string& systemStatus,
-        const std::string& scannedStatus
-    ) {
-        if (!db || checkId <= 0 || checkQuantityId <= 0 || serial.empty()) {
-            return OperationResult{false, "Tham số không hợp lệ.", 0};
-        }
-        const Table* cuTbl = db->getTable("inventory_check_unit");
-        if (!cuTbl || !db->getTable("inventory_check_quantity")) {
-            return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
-        }
-        if (!user_create::isValidSerialFormat(serial)) {
-            return OperationResult{false, "Mã serial '" + serial + "' không đúng định dạng chuẩn SN-XXXXXXX.", 0};
-        }
-        for (const auto& cu : cuTbl->view("serial", Value(serial))) {
-            if (getInt(cu, "check_id", -1) == checkId) {
-                return OperationResult{false, "Mã serial '" + serial + "' đã tồn tại trong đợt kiểm kê này rồi.", 0};
-            }
-        }
-
-        TxGuard tx(db);
-        if (!tx.begin()) return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
-
-        Record cuRec;
-        cuRec.set("check_id", checkId);
-        cuRec.set("check_quantity_id", checkQuantityId);
-        cuRec.set("serial", serial);
-        cuRec.set("system_status", nullableStr(systemStatus));
-        cuRec.set("scanned_status", scannedStatus);
-
-        OperationResult rIns = db->insertRecord("inventory_check_unit", cuRec);
-        if (!rIns) return rIns;
-
-        recalcCheckQuantityActuals(db, checkQuantityId);
-        promoteCheckIfPending(db, checkId);
-
-        tx.commit();
-        return OperationResult{true, "Ghi nhận linh kiện thừa vào đợt kiểm kho thành công!", 2};
-    }
-
     OperationResult saveInventoryCheckBatch(
         Database* db,
         int checkId,
-        const Vector<BatchCheckUnitUpdate>& modifiedUnits,
-        const Vector<BatchCheckUnitSurplus>& surplusUnits
+        const Vector<Record>& modifiedUnits,
+        const Vector<Record>& surplusUnits
     ) {
         if (!db || checkId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
         if (modifiedUnits.empty() && surplusUnits.empty()) {
@@ -1355,8 +1197,9 @@ namespace user_update
         }
 
         for (size_t i = 0; i < surplusUnits.size(); ++i) {
-            if (!user_create::isValidSerialFormat(surplusUnits[i].serial)) {
-                return OperationResult{false, "Mã serial '" + surplusUnits[i].serial + "' không đúng định dạng chuẩn SN-XXXXXXX.", 0};
+            std::string sn = getStr(surplusUnits[i], "serial");
+            if (!user_create::isValidSerialFormat(sn)) {
+                return OperationResult{false, "Mã serial '" + sn + "' không đúng định dạng chuẩn SN-XXXXXXX.", 0};
             }
         }
 
@@ -1369,29 +1212,29 @@ namespace user_update
         int totalAffected = 0;
 
         for (size_t i = 0; i < modifiedUnits.size(); ++i) {
-            const auto& m = modifiedUnits[i];
-            const Record* r = cuTbl->getRecordById(m.checkUnitId);
+            int checkUnitId = getInt(modifiedUnits[i], "check_unit_id", 0);
+            const Record* r = cuTbl->getRecordById(checkUnitId);
             if (!r) continue;
             int cqId = getInt(r, "check_quantity_id", -1);
             if (cqId >= 0) affectedCqIds[cqId] = true;
 
             Record updatedRec;
-            updatedRec.set("scanned_status", m.scannedStatus);
-            if (db->update("inventory_check_unit", m.checkUnitId, updatedRec).success) {
+            updatedRec.set("scanned_status", getStr(modifiedUnits[i], "scanned_status"));
+            if (db->update("inventory_check_unit", checkUnitId, updatedRec).success) {
                 totalAffected++;
             }
         }
 
         for (size_t i = 0; i < surplusUnits.size(); ++i) {
-            const auto& s = surplusUnits[i];
-            affectedCqIds[s.checkQuantityId] = true;
+            int cqId = getInt(surplusUnits[i], "check_quantity_id", 0);
+            affectedCqIds[cqId] = true;
 
             Record cuRec;
             cuRec.set("check_id", checkId);
-            cuRec.set("check_quantity_id", s.checkQuantityId);
-            cuRec.set("serial", s.serial);
-            cuRec.set("system_status", nullableStr(s.systemStatus));
-            cuRec.set("scanned_status", s.scannedStatus);
+            cuRec.set("check_quantity_id", cqId);
+            cuRec.set("serial", getStr(surplusUnits[i], "serial"));
+            cuRec.set("system_status", nullableStr(getStr(surplusUnits[i], "system_status")));
+            cuRec.set("scanned_status", getStr(surplusUnits[i], "scanned_status"));
 
             if (db->insert("inventory_check_unit", cuRec)) {
                 totalAffected++;
@@ -1403,18 +1246,7 @@ namespace user_update
         for (size_t i = 0; i < affectedList.size(); ++i) {
             int cqId = affectedList[i];
             if (!cqTbl->getRecordById(cqId)) continue;
-            int avail = 0, warr = 0, scrap = 0;
-            for (const auto& u : cuTbl->view("check_quantity_id", Value(cqId))) {
-                std::string st = getStr(u, "scanned_status");
-                if (st == "AVAILABLE") avail++;
-                else if (st == "WARRANTY") warr++;
-                else if (st == "SCRAPPED") scrap++;
-            }
-            Record updatedCq;
-            updatedCq.set("actual_available_quan", avail);
-            updatedCq.set("actual_warranty_quan", warr);
-            updatedCq.set("actual_scrapped_quan", scrap);
-            if (db->update("inventory_check_quantity", cqId, updatedCq).success) {
+            if (recalcCheckQuantityActuals(db, cqId)) {
                 totalAffected++;
             }
         }
@@ -1427,127 +1259,14 @@ namespace user_update
         return OperationResult{true, "Đã lưu thành công dữ liệu kiểm kê vào hệ thống!", totalAffected};
     }
 
-    OperationResult cancelInventoryCheck(Database* db, int checkId)
-    {
-        return updateInventoryCheckStatus(db, checkId, "CANCELLED");
-    }
-
-    OperationResult completeInventoryCheck(Database* db, int checkId)
-    {
-        return updateInventoryCheckStatus(db, checkId, "COMPLETED");
-    }
-
     // ========================================================
     // ADJUSTMENT MOVEMENT EXECUTION
     // ========================================================
 
-    OperationResult executeAdjustmentMovement(Database* db, int adjustId)
-    {
-        if (!db || adjustId <= 0) return OperationResult{false, "Tham số không hợp lệ.", 0};
-        const Table* adjTbl = db->getTable("adjustment_movement");
-        const Table* detTbl = db->getTable("adjust_movement_detail");
-        const Table* prodTbl = db->getTable("product");
-        const Table* unitTbl = db->getTable("unit_inventory");
-        const Table* histTbl = db->getTable("status_history");
-
-        if (!adjTbl || !detTbl || !prodTbl || !unitTbl || !histTbl) {
-            return OperationResult{false, "Dữ liệu phiếu điều chỉnh không đầy đủ.", 0};
-        }
-
-        const Record* adjRec = adjTbl->getRecordById(adjustId);
-        if (!adjRec) return OperationResult{false, "Không tìm thấy phiếu điều chỉnh tương ứng.", 0};
-
-        std::string adjStatus = getStr(adjRec, "status");
-        if (adjStatus == "COMPLETED" || adjStatus == "CANCELLED") {
-            return OperationResult{false, "Phiếu điều chỉnh này đã ở trạng thái " + schema_i18n::statusVi(adjStatus) + ".", 0};
-        }
-
-        TableView details = detTbl->view("adjust_id", Value(adjustId));
-        if (details.empty()) return OperationResult{false, "Phiếu điều chỉnh không có mặt hàng chi tiết nào.", 0};
-
-        Vector<int> pidsToMove;
-        for (const auto& det : details) pidsToMove.push_back(getInt(det, "product_id"));
-        OperationResult freezeRes = checkStockFreeze(db, pidsToMove, "Tạm khóa điều chỉnh trạng thái cho tới khi đợt kiểm kê kết thúc.");
-        if (!freezeRes) return freezeRes;
-
-        TxGuard tx(db);
-        if (!tx.begin()) return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
-
-        std::string sourceCode = getStr(adjRec, "source_code");
-        int checkId = (!sourceCode.empty()) ? findIdByUniqueCol(db->getTable("inventory_check"), "check_code", Value(sourceCode), "check_id") : 0;
-        const Table* chkUnitTbl = db->getTable("inventory_check_unit");
-
-        int totalAffected = 0;
-        for (const auto& det : details) {
-            int detId = getInt(det, "adjust_detail_id");
-            int pid = getInt(det, "product_id");
-            std::string fromSt = getStr(det, "from_status");
-            std::string toSt = getStr(det, "to_status");
-            int reqQty = getInt(det, "adjust_quantity");
-
-            Vector<Record> candidates;
-            HashMap<int, bool> pickedUnitIds;
-
-            // Prioritize units recorded with this exact status shift in inventory_check_unit
-            if (checkId > 0 && chkUnitTbl) {
-                for (const auto& cu : chkUnitTbl->view("check_id", Value(checkId))) {
-                    std::string sn = getStr(cu, "serial");
-                    if (getStr(cu, "system_status") == fromSt && getStr(cu, "scanned_status") == toSt && !sn.empty()) {
-                        for (const auto& uRec : unitTbl->view("serial", Value(sn))) {
-                            int uId = getInt(uRec, "unit_id");
-                            if (getInt(uRec, "product_id") == pid && getStr(uRec, "status") == fromSt && !pickedUnitIds.contains(uId)) {
-                                candidates.push_back(uRec);
-                                pickedUnitIds[uId] = true;
-                            }
-                            break;
-                        }
-                        if (static_cast<int>(candidates.size()) == reqQty) break;
-                    }
-                }
-            }
-
-            if (static_cast<int>(candidates.size()) < reqQty) {
-                for (const auto& u : unitTbl->view("product_id", Value(pid))) {
-                    int uId = getInt(u, "unit_id");
-                    if (!pickedUnitIds.contains(uId) && getStr(u, "status") == fromSt) {
-                        candidates.push_back(u);
-                        pickedUnitIds[uId] = true;
-                        if (static_cast<int>(candidates.size()) == reqQty) break;
-                    }
-                }
-            }
-
-            int moved = 0;
-            for (size_t k = 0; k < candidates.size(); ++k) {
-                OperationResult rMove = moveUnitStatus(db, getInt(candidates[k], "unit_id"), fromSt, toSt, adjustId);
-                if (!rMove) return rMove;
-                moved++;
-                totalAffected++;
-            }
-
-            OperationResult rP = shiftProductStock(db, pid, fromSt, toSt, moved);
-            if (!rP) return rP;
-            if (prodTbl->getRecordById(pid)) totalAffected++;
-
-            Record detUp;
-            detUp.set("actual_quantity", moved);
-            db->update("adjust_movement_detail", detId, detUp);
-        }
-
-        Record adjUp;
-        adjUp.set("status", std::string("COMPLETED"));
-        OperationResult rAdj = db->update("adjustment_movement", adjustId, adjUp);
-        if (!rAdj) return rAdj;
-        totalAffected++;
-
-        tx.commit();
-        return OperationResult{true, "Thực hiện điều chỉnh trạng thái linh kiện thành công!", totalAffected};
-    }
-
     static OperationResult executeAdjustmentMovementUnitsInternal(
         Database* db,
         int adjustId,
-        const Vector<AdjustUnitEntry>& stagedUnits,
+        const Vector<Record>& stagedUnits,
         bool manageTransaction
     ) {
         if (!db || adjustId <= 0 || stagedUnits.empty()) {
@@ -1573,7 +1292,7 @@ namespace user_update
 
         HashMap<int, Vector<std::string>> unitsByDetail;
         for (size_t i = 0; i < stagedUnits.size(); ++i) {
-            unitsByDetail[stagedUnits[i].adjustDetailId].push_back(stagedUnits[i].serial);
+            unitsByDetail[getInt(stagedUnits[i], "adjust_detail_id", 0)].push_back(getStr(stagedUnits[i], "serial"));
         }
 
         TableView allDetails = detTbl->view("adjust_id", Value(adjustId));
@@ -1664,7 +1383,7 @@ namespace user_update
         return OperationResult{true, "Đã điều chỉnh trạng thái cho " + std::to_string(stagedUnits.size()) + " linh kiện thành công!", totalAffected};
     }
 
-    OperationResult executeAdjustmentMovementUnits(Database* db, int adjustId, const Vector<AdjustUnitEntry>& stagedUnits)
+    OperationResult executeAdjustmentMovementUnits(Database* db, int adjustId, const Vector<Record>& stagedUnits)
     {
         return executeAdjustmentMovementUnitsInternal(db, adjustId, stagedUnits, true);
     }
@@ -1673,7 +1392,7 @@ namespace user_update
         Database* db,
         const std::string& checkCode,
         const std::string& adjustedAt,
-        const Vector<AdjustMovementUnitInput>& entries,
+        const Vector<Record>& entries,
         const std::string& note
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
@@ -1700,34 +1419,37 @@ namespace user_update
         HashMap<int, bool> seenPids;
 
         for (size_t i = 0; i < entries.size(); ++i) {
-            const auto& ent = entries[i];
-            if (ent.productId <= 0 || !prodTbl->getRecordById(ent.productId)) {
+            int pid = getInt(entries[i], "product_id", 0);
+            std::string fromSt = getStr(entries[i], "from_status");
+            std::string toSt = getStr(entries[i], "to_status");
+            std::string sn = getStr(entries[i], "serial");
+            if (pid <= 0 || !prodTbl->getRecordById(pid)) {
                 return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
-            if (ent.fromStatus == ent.toStatus) {
+            if (fromSt == toSt) {
                 return OperationResult{false, "Trạng thái nguồn và trạng thái đích không được trùng nhau.", 0};
             }
-            if (!isInternalUnitStatus(ent.fromStatus)) {
-                return OperationResult{false, "Trạng thái nguồn '" + schema_i18n::statusVi(ent.fromStatus) + "' không hợp lệ.", 0};
+            if (!isInternalUnitStatus(fromSt)) {
+                return OperationResult{false, "Trạng thái nguồn '" + schema_i18n::statusVi(fromSt) + "' không hợp lệ.", 0};
             }
-            if (!isInternalUnitStatus(ent.toStatus)) {
-                return OperationResult{false, "Trạng thái đích '" + schema_i18n::statusVi(ent.toStatus) + "' không hợp lệ.", 0};
+            if (!isInternalUnitStatus(toSt)) {
+                return OperationResult{false, "Trạng thái đích '" + schema_i18n::statusVi(toSt) + "' không hợp lệ.", 0};
             }
-            if (ent.serial.empty()) {
+            if (sn.empty()) {
                 return OperationResult{false, "Mã serial cần điều chỉnh không được để trống.", 0};
             }
 
-            if (!seenPids.contains(ent.productId)) {
-                seenPids[ent.productId] = true;
-                orderedPids.push_back(ent.productId);
+            if (!seenPids.contains(pid)) {
+                seenPids[pid] = true;
+                orderedPids.push_back(pid);
             }
 
-            std::string gKey = std::to_string(ent.productId) + "|" + ent.fromStatus + "|" + ent.toStatus;
+            std::string gKey = std::to_string(pid) + "|" + fromSt + "|" + toSt;
             if (!keyToGroupIdx.contains(gKey)) {
                 keyToGroupIdx[gKey] = groups.size();
-                groups.push_back(MovGroup{ent.productId, ent.fromStatus, ent.toStatus, {}});
+                groups.push_back(MovGroup{pid, fromSt, toSt, {}});
             }
-            groups[keyToGroupIdx[gKey]].serials.push_back(ent.serial);
+            groups[keyToGroupIdx[gKey]].serials.push_back(sn);
         }
 
         OperationResult scopeRes = validateCheckProductScope(db, checkCode, orderedPids, true, "adjustment_movement", "phiếu điều chỉnh");
@@ -1777,7 +1499,7 @@ namespace user_update
             if (!rDet) return rDet;
         }
 
-        Vector<AdjustUnitEntry> unitEntries;
+        Vector<Record> unitEntries;
         unitEntries.reserve(entries.size());
         for (const auto& det : detTbl->view("adjust_id", Value(adjId))) {
             int detId = getInt(det, "adjust_detail_id");
@@ -1786,7 +1508,10 @@ namespace user_update
             if (keyToGroupIdx.contains(gKey)) {
                 const auto& grp = groups[keyToGroupIdx[gKey]];
                 for (size_t k = 0; k < grp.serials.size(); ++k) {
-                    unitEntries.push_back({detId, grp.serials[k]});
+                    Record uEnt;
+                    uEnt.set("adjust_detail_id", detId);
+                    uEnt.set("serial", grp.serials[k]);
+                    unitEntries.push_back(std::move(uEnt));
                 }
             }
         }

@@ -29,7 +29,7 @@ int main()
             }
         }
         for (size_t i = 0; i < openCheckIds.size(); ++i) {
-            user_update::updateInventoryCheckStatus(&db, openCheckIds[i], "COMPLETED");
+            user_update::updateStatus(&db, "inventory_check", openCheckIds[i], "COMPLETED");
         }
     }
 
@@ -182,7 +182,7 @@ int main()
     auto inV = db.getTable("inbound_transaction")->view("inbound_code", Value(inCode));
     assert(!inV.empty());
     int createdInId = std::get<int>((*inV.begin()).get("inbound_transaction_id"));
-    OperationResult uTx = user_update::updateTransactionStatus(&db, "inbound_transaction", createdInId, "PROCESSING");
+    OperationResult uTx = user_update::updateStatus(&db, "inbound_transaction", createdInId, "PROCESSING");
     std::cout << "updateTransactionStatus (inbound " << createdInId << " -> PROCESSING): success=" << uTx.success << ", msg: " << uTx.message << std::endl;
     assert(uTx.success == true);
 
@@ -190,7 +190,7 @@ int main()
     auto delV = db.getTable("delivery")->view("inbound_transaction_id", Value(createdInId));
     assert(!delV.empty());
     int createdDelId = std::get<int>((*delV.begin()).get("delivery_id"));
-    OperationResult uLogOk = user_update::updateLogisticsActualDate(&db, "delivery", createdDelId, "2026-10-27");
+    OperationResult uLogOk = user_update::updateRecord(&db, "delivery", createdDelId, {"delivery_at"}, {Value(std::string("2026-10-27"))});
     std::cout << "updateLogisticsActualDate (valid): success=" << uLogOk.success << ", msg: " << uLogOk.message << std::endl;
     assert(uLogOk.success == true);
 
@@ -447,7 +447,12 @@ int main()
     auto shipV = db.getTable("shipment")->view("outbound_transaction_id", Value(outP2Id));
     assert(!shipV.empty());
     int latestShipId = std::get<int>((*shipV.begin()).get("shipment_id"));
-    OperationResult rDispatch = user_update::dispatchUnitForShipment(&db, latestShipId, 2, unitToDispatch);
+    Record dEntry;
+    dEntry.set("product_id", 2);
+    dEntry.set("serial", unitToDispatch);
+    Vector<Record> dEntries;
+    dEntries.push_back(dEntry);
+    OperationResult rDispatch = user_update::dispatchUnitsForShipmentBatch(&db, latestShipId, dEntries);
     std::cout << "dispatchUnitForShipment (serial " << unitToDispatch << "): success=" << rDispatch.success << ", msg: " << rDispatch.message << std::endl;
     assert(rDispatch.success == true);
 
@@ -488,7 +493,7 @@ int main()
     std::cout << "status_history record logged: AVAILABLE -> OUT, type=OUTBOUND (verified)" << std::endl;
 
     // 7.7 Re-dispatching an already OUT unit must be rejected
-    OperationResult rReDispatch = user_update::dispatchUnitForShipment(&db, latestShipId, 2, unitToDispatch);
+    OperationResult rReDispatch = user_update::dispatchUnitsForShipmentBatch(&db, latestShipId, dEntries);
     std::cout << "Re-dispatching OUT unit rejection: success=" << rReDispatch.success << " (expected false), msg: " << rReDispatch.message << std::endl;
     assert(rReDispatch.success == false);
 
@@ -507,7 +512,7 @@ int main()
     auto chkV1 = chkTbl->view("check_code", Value(chkCode1));
     assert(!chkV1.empty());
     int lastChkId1 = std::get<int>((*chkV1.begin()).get("check_id"));
-    assert(user_update::completeInventoryCheck(&db, lastChkId1).success);
+    assert(user_update::updateStatus(&db, "inventory_check", lastChkId1, "COMPLETED").success);
 
     // 8.1 Inbound Adjustment with empty customer code -> defaults to BS-0000000 (customer_id = 0)
     Vector<Pair<int, int>> adjInItems;
@@ -535,7 +540,7 @@ int main()
     auto chkV2 = chkTbl->view("check_code", Value(chkCode2));
     assert(!chkV2.empty());
     int lastChkId2 = std::get<int>((*chkV2.begin()).get("check_id"));
-    assert(user_update::completeInventoryCheck(&db, lastChkId2).success);
+    assert(user_update::updateStatus(&db, "inventory_check", lastChkId2, "COMPLETED").success);
 
     // 8.2 Outbound Adjustment with empty customer code -> defaults to BS-0000000 (customer_id = 0)
     Vector<Pair<int, int>> adjOutItems;

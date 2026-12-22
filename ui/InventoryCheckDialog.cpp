@@ -1437,14 +1437,17 @@ void InventoryCheckReconciliationDialog::onCreateOutboundAdj()
 {
     if (!db || checkId <= 0 || checkStatus != "COMPLETED") return;
 
-    Vector<user_update::BatchDispatchUnitEntry> entries;
+    Vector<Record> entries;
     std::map<int, int> prodCounts;
     for (int r = 0; r < surplusDetailTable->rowCount(); ++r) {
         auto* chk = surplusDetailTable->item(r, 0);
         if (chk && (chk->flags() & Qt::ItemIsUserCheckable) && chk->checkState() == Qt::Checked) {
             if (r < static_cast<int>(missingUnitList.size())) {
                 const auto& u = missingUnitList[r];
-                entries.push_back({u.productId, u.serial.toStdString()});
+                Record e;
+                e.set("product_id", u.productId);
+                e.set("serial", u.serial.toStdString());
+                entries.push_back(std::move(e));
                 prodCounts[u.productId]++;
             }
         }
@@ -1484,7 +1487,7 @@ void InventoryCheckReconciliationDialog::onCreateMovementAdj()
 {
     if (!db || checkId <= 0 || checkStatus != "COMPLETED") return;
 
-    Vector<user_update::AdjustMovementUnitInput> entries;
+    Vector<Record> entries;
     std::map<std::tuple<int, std::string, std::string>, int> groupCounts;
     for (int r = 0; r < movementDetailTable->rowCount(); ++r) {
         auto* chk = movementDetailTable->item(r, 0);
@@ -1493,7 +1496,12 @@ void InventoryCheckReconciliationDialog::onCreateMovementAdj()
                 const auto& u = statusShiftUnitList[r];
                 std::string fSt = u.fromStatus.toStdString();
                 std::string tSt = u.toStatus.toStdString();
-                entries.push_back({u.productId, fSt, tSt, u.serial.toStdString()});
+                Record e;
+                e.set("product_id", u.productId);
+                e.set("from_status", fSt);
+                e.set("to_status", tSt);
+                e.set("serial", u.serial.toStdString());
+                entries.push_back(std::move(e));
                 groupCounts[{u.productId, fSt, tSt}]++;
             }
         }
@@ -3418,25 +3426,25 @@ void InventoryCheckDetailDialog::onSaveChanges()
         return;
     }
 
-    Vector<user_update::BatchCheckUnitUpdate> modifiedBatch;
-    Vector<user_update::BatchCheckUnitSurplus> surplusBatch;
+    Vector<Record> modifiedBatch;
+    Vector<Record> surplusBatch;
 
     int newCount = 0;
     int modCount = 0;
     for (const auto& u : stagedUnits) {
         if (u.isNew) {
-            user_update::BatchCheckUnitSurplus s;
-            s.checkQuantityId = u.checkQuantityId;
-            s.serial = u.serial.toStdString();
-            s.systemStatus = u.systemStatus.toStdString();
-            s.scannedStatus = u.currentScannedStatus.toStdString();
-            surplusBatch.push_back(s);
+            Record s;
+            s.set("check_quantity_id", u.checkQuantityId);
+            s.set("serial", u.serial.toStdString());
+            s.set("system_status", u.systemStatus.toStdString());
+            s.set("scanned_status", u.currentScannedStatus.toStdString());
+            surplusBatch.push_back(std::move(s));
             newCount++;
         } else if (u.isModified) {
-            user_update::BatchCheckUnitUpdate m;
-            m.checkUnitId = u.checkUnitId;
-            m.scannedStatus = u.currentScannedStatus.toStdString();
-            modifiedBatch.push_back(m);
+            Record m;
+            m.set("check_unit_id", u.checkUnitId);
+            m.set("scanned_status", u.currentScannedStatus.toStdString());
+            modifiedBatch.push_back(std::move(m));
             modCount++;
         }
     }
@@ -3740,7 +3748,7 @@ void InventoryCheckDetailDialog::onStatusComboChanged(int index)
             return;
         }
 
-        OperationResult res = user_update::cancelInventoryCheck(db, checkId);
+        OperationResult res = user_update::updateStatus(db, "inventory_check", checkId, "CANCELLED");
         if (!res.success) {
             QMessageBox::warning(this, "Lỗi hủy đợt kiểm kê", QString("Không thể hủy đợt kiểm kê:\n%1").arg(QString::fromStdString(res.message)));
             rebuildStatusComboOptions();
@@ -3752,7 +3760,7 @@ void InventoryCheckDetailDialog::onStatusComboChanged(int index)
         loadCheckInfo();
         showToast(QString("Đã chuyển trạng thái đợt kiểm kê sang [%1]!").arg(UiLocalization::localizeStatus("CANCELLED")), true);
     } else {
-        OperationResult res = user_update::updateInventoryCheckStatus(db, checkId, newSt.toStdString());
+        OperationResult res = user_update::updateStatus(db, "inventory_check", checkId, newSt.toStdString());
         if (!res.success) {
             QMessageBox::warning(this, "Lỗi cập nhật trạng thái", QString("Không thể đổi trạng thái:\n%1").arg(QString::fromStdString(res.message)));
             rebuildStatusComboOptions();
@@ -3801,22 +3809,22 @@ void InventoryCheckDetailDialog::onCompleteCheck()
         }
 
         // Pack modified and surplus units into batch and save before completing
-        Vector<user_update::BatchCheckUnitUpdate> modifiedBatch;
-        Vector<user_update::BatchCheckUnitSurplus> surplusBatch;
+        Vector<Record> modifiedBatch;
+        Vector<Record> surplusBatch;
 
         for (const auto& u : stagedUnits) {
             if (u.isNew) {
-                user_update::BatchCheckUnitSurplus s;
-                s.checkQuantityId = u.checkQuantityId;
-                s.serial = u.serial.toStdString();
-                s.systemStatus = u.systemStatus.toStdString();
-                s.scannedStatus = u.currentScannedStatus.toStdString();
-                surplusBatch.push_back(s);
+                Record s;
+                s.set("check_quantity_id", u.checkQuantityId);
+                s.set("serial", u.serial.toStdString());
+                s.set("system_status", u.systemStatus.toStdString());
+                s.set("scanned_status", u.currentScannedStatus.toStdString());
+                surplusBatch.push_back(std::move(s));
             } else if (u.isModified) {
-                user_update::BatchCheckUnitUpdate m;
-                m.checkUnitId = u.checkUnitId;
-                m.scannedStatus = u.currentScannedStatus.toStdString();
-                modifiedBatch.push_back(m);
+                Record m;
+                m.set("check_unit_id", u.checkUnitId);
+                m.set("scanned_status", u.currentScannedStatus.toStdString());
+                modifiedBatch.push_back(std::move(m));
             }
         }
 
@@ -3829,7 +3837,7 @@ void InventoryCheckDetailDialog::onCompleteCheck()
         }
     }
 
-    OperationResult res = user_update::completeInventoryCheck(db, checkId);
+    OperationResult res = user_update::updateStatus(db, "inventory_check", checkId, "COMPLETED");
     if (!res.success) {
         QMessageBox::critical(this, "Lỗi hoàn thành kiểm kho", QString::fromStdString(res.message));
         return;

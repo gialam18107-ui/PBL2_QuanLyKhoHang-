@@ -42,6 +42,45 @@
 
 namespace {
 
+Record makeDispatchRec(int productId, const std::string& serial) {
+    Record r;
+    r.set("product_id", productId);
+    r.set("serial", serial);
+    return r;
+}
+
+Record makeCheckModRec(int checkUnitId, const std::string& scannedStatus) {
+    Record r;
+    r.set("check_unit_id", checkUnitId);
+    r.set("scanned_status", scannedStatus);
+    return r;
+}
+
+Record makeCheckSurplusRec(int checkQuantityId, const std::string& serial, const std::string& systemStatus, const std::string& scannedStatus) {
+    Record r;
+    r.set("check_quantity_id", checkQuantityId);
+    r.set("serial", serial);
+    r.set("system_status", systemStatus);
+    r.set("scanned_status", scannedStatus);
+    return r;
+}
+
+Record makeAdjUnitRec(int adjustDetailId, const std::string& serial) {
+    Record r;
+    r.set("adjust_detail_id", adjustDetailId);
+    r.set("serial", serial);
+    return r;
+}
+
+Record makeAdjMovRec(int productId, const std::string& fromStatus, const std::string& toStatus, const std::string& serial) {
+    Record r;
+    r.set("product_id", productId);
+    r.set("from_status", fromStatus);
+    r.set("to_status", toStatus);
+    r.set("serial", serial);
+    return r;
+}
+
 class AutoModalDismisser : public QObject {
 public:
     explicit AutoModalDismisser(QObject* parent = nullptr) : QObject(parent) {}
@@ -174,7 +213,7 @@ int main(int argc, char* argv[]) {
             }
         }
         for (size_t i = 0; i < openCheckIds.size(); ++i) {
-            user_update::updateInventoryCheckStatus(&db, openCheckIds[i], "COMPLETED");
+            user_update::updateStatus(&db, "inventory_check", openCheckIds[i], "COMPLETED");
         }
     }
 
@@ -524,12 +563,12 @@ int main(int argc, char* argv[]) {
     OperationResult frozenRecvRes = user_create::receiveUnitsForDeliveryBatch(&db, freezeDelId, freezeRecvEntries);
     assert(!frozenRecvRes.success);
 
-    assert(!user_update::updateInventoryCheckStatus(&db, checkId, "PENDING").success);
-    assert(!user_update::cancelInventoryCheck(&db, checkId).success);
+    assert(!user_update::updateStatus(&db, "inventory_check", checkId, "PENDING").success);
+    assert(!user_update::updateStatus(&db, "inventory_check", checkId, "CANCELLED").success);
 
-    OperationResult compRes = user_update::completeInventoryCheck(&db, checkId);
+    OperationResult compRes = user_update::updateStatus(&db, "inventory_check", checkId, "COMPLETED");
     assert(compRes.success);
-    assert(!user_update::updateInventoryCheckStatus(&db, checkId, "PROCESSING").success);
+    assert(!user_update::updateStatus(&db, "inventory_check", checkId, "PROCESSING").success);
 
     OperationResult unfrozenRecvRes = user_create::receiveUnitsForDeliveryBatch(&db, freezeDelId, freezeRecvEntries);
     assert(unfrozenRecvRes.success);
@@ -551,7 +590,7 @@ int main(int argc, char* argv[]) {
         assert(pendStatusCombo->findData("CANCELLED") >= 0);
         pendDlg.close();
     }
-    assert(user_update::cancelInventoryCheck(&db, emptyChkId).success);
+    assert(user_update::updateStatus(&db, "inventory_check", emptyChkId, "CANCELLED").success);
     {
         InventoryCheckDetailDialog cancelledDlg(&db, emptyChkId);
         cancelledDlg.show();
@@ -977,7 +1016,7 @@ int main(int argc, char* argv[]) {
             std::string ordCode, shipCode;
             int shipId = createOutShip(type, cust, pid, 1, note, ordCode, shipCode);
             OperationResult r = user_update::dispatchUnitsForShipmentBatch(
-                &db, shipId, {{pid, sn}});
+                &db, shipId, {makeDispatchRec(pid, sn)});
             assert(r.success);
         };
 
@@ -1107,12 +1146,11 @@ int main(int argc, char* argv[]) {
             assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenPur, {{pidA, "AVAILABLE", ""}}).success);
             assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenCrt, {{pidA, "AVAILABLE", snOutA}}).success);
             assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenWck, {{pidA, "WARRANTY", snOutA}}).success);
-            assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenSel, {{pidA, snMatchA}}).success);
-            assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenWrt, {{pidA, snWarrA}}).success);
-            assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenWrc, {{pidA, snMatchA}}).success);
+            assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenSel, {makeDispatchRec(pidA, snMatchA)}).success);
+            assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenWrt, {makeDispatchRec(pidA, snWarrA)}).success);
+            assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenWrc, {makeDispatchRec(pidA, snMatchA)}).success);
             assert(!user_update::changeUnitStatusInLogistics(&db, delLogCode, true, snLogA, "SCRAPPED").success);
-            assert(!user_update::executeAdjustmentMovement(&db, movFrozenId).success);
-            assert(!user_update::executeAdjustmentMovementUnits(&db, movFrozenId, {{movFrozenDetId, snMatchA}}).success);
+            assert(!user_update::executeAdjustmentMovementUnits(&db, movFrozenId, {makeAdjUnitRec(movFrozenDetId, snMatchA)}).success);
             assert(!user_update::updateProductSellingStatus(&db, pidA, false).success);
             assert(!user_update::updateRecord(&db, "product", pidA, {"is_sold"}, {Value(false)}).success);
             if (pidZero > 0) {
@@ -1137,26 +1175,26 @@ int main(int argc, char* argv[]) {
         }
         assert(cqPidA > 0);
 
-        Vector<user_update::BatchCheckUnitUpdate> chk13Updates;
+        Vector<Record> chk13Updates;
         for (const auto& curRec : cuTbl->view("check_id", Value(chk13Id))) {
             int cuId = std::get<int>(curRec.get("check_unit_id"));
             std::string sn = std::get<std::string>(curRec.get("serial"));
             std::string sysSt = std::get<std::string>(curRec.get("system_status"));
             if (sn == snMissA) continue; // Missing (Bucket 2)
             if (sn == snShiftA) {
-                chk13Updates.push_back({cuId, "WARRANTY"}); // Status shift AVAILABLE -> WARRANTY (Bucket 3)
+                chk13Updates.push_back(makeCheckModRec(cuId, "WARRANTY")); // Status shift AVAILABLE -> WARRANTY (Bucket 3)
             } else {
-                chk13Updates.push_back({cuId, sysSt}); // All others matched
+                chk13Updates.push_back(makeCheckModRec(cuId, sysSt)); // All others matched
             }
         }
-        Vector<user_update::BatchCheckUnitSurplus> chk13Surplus;
-        chk13Surplus.push_back({cqPidA, snOutA, "OUT", "WARRANTY"});       // REDISCOVERED_OUT (Bucket 1)
-        chk13Surplus.push_back({cqPidA, snNewSurplusA, "", "AVAILABLE"}); // NEW_SURPLUS (Bucket 1)
+        Vector<Record> chk13Surplus;
+        chk13Surplus.push_back(makeCheckSurplusRec(cqPidA, snOutA, "OUT", "WARRANTY"));       // REDISCOVERED_OUT (Bucket 1)
+        chk13Surplus.push_back(makeCheckSurplusRec(cqPidA, snNewSurplusA, "", "AVAILABLE")); // NEW_SURPLUS (Bucket 1)
 
         assert(user_update::saveInventoryCheckBatch(&db, chk13Id, chk13Updates, chk13Surplus).success);
         chk13Rec = chkTbl->getRecordById(chk13Id);
         if (chk13Rec && std::get<std::string>(chk13Rec->get("status")) == "PENDING") {
-            assert(user_update::updateInventoryCheckStatus(&db, chk13Id, "PROCESSING").success);
+            assert(user_update::updateStatus(&db, "inventory_check", chk13Id, "PROCESSING").success);
         }
         assert(std::get<std::string>(chkTbl->getRecordById(chk13Id)->get("status")) == "PROCESSING");
 
@@ -1167,8 +1205,8 @@ int main(int argc, char* argv[]) {
         exportSerial("SELLING", pidB, snFreeB2, "Test13 pidB export unlocked PROCESSING");
 
         // Complete check & cancel unused pre-created movement
-        assert(user_update::completeInventoryCheck(&db, chk13Id).success);
-        assert(user_update::cancelAdjustmentMovement(&db, movFrozenId).success);
+        assert(user_update::updateStatus(&db, "inventory_check", chk13Id, "COMPLETED").success);
+        assert(user_update::updateStatus(&db, "adjustment_movement", movFrozenId, "CANCELLED").success);
         if (pidZero > 0) {
             assert(user_update::updateProductSellingStatus(&db, pidZero, false).success);
             assert(user_update::updateProductSellingStatus(&db, pidZero, true).success);
@@ -1356,7 +1394,7 @@ int main(int argc, char* argv[]) {
         }
         {
             int outTxCountBefore = outTxnTbl->getRowCount();
-            OperationResult rFailOut = user_update::createAndDispatchAdjustmentOutbound(&db, chk13Code, "2026-11-20", {{pidA, snMissA}}, "Reject already OUT MissA");
+            OperationResult rFailOut = user_update::createAndDispatchAdjustmentOutbound(&db, chk13Code, "2026-11-20", {makeDispatchRec(pidA, snMissA)}, "Reject already OUT MissA");
             assert(!rFailOut.success);
             assert(rFailOut.message.find("Đã xuất") != std::string::npos);
             assert(rFailOut.message.find(" OUT.") == std::string::npos);
@@ -1389,7 +1427,7 @@ int main(int argc, char* argv[]) {
             bool isDisc = false;
             assert(hasCandidateSerial(candOut, snMissA, &isDisc) && isDisc);
         }
-        assert(user_update::createAndDispatchAdjustmentOutbound(&db, chk13Code, "2026-11-20", {{pidA, snMissA}}, "Bucket 2 final").success);
+        assert(user_update::createAndDispatchAdjustmentOutbound(&db, chk13Code, "2026-11-20", {makeDispatchRec(pidA, snMissA)}, "Bucket 2 final").success);
         {
             InventoryCheckReconciliationDialog reconB2c(&db, chk13Id);
             reconB2c.show();
@@ -1419,7 +1457,7 @@ int main(int argc, char* argv[]) {
         }
         {
             int adjMovCountBefore = adjMovTbl->getRowCount();
-            assert(!user_update::createAndExecuteAdjustmentMovement(&db, chk13Code, "2026-11-20", {{pidA, "AVAILABLE", "WARRANTY", snShiftA}}, "Reject OUT ShiftA").success);
+            assert(!user_update::createAndExecuteAdjustmentMovement(&db, chk13Code, "2026-11-20", {makeAdjMovRec(pidA, "AVAILABLE", "WARRANTY", snShiftA)}, "Reject OUT ShiftA").success);
             assert(adjMovTbl->getRowCount() == adjMovCountBefore);
         }
         {
@@ -1446,7 +1484,7 @@ int main(int argc, char* argv[]) {
         }
         {
             int adjMovCountBefore = adjMovTbl->getRowCount();
-            OperationResult rFailMov = user_update::createAndExecuteAdjustmentMovement(&db, chk13Code, "2026-11-20", {{pidA, "AVAILABLE", "WARRANTY", snShiftA}}, "Reject WARRANTY ShiftA");
+            OperationResult rFailMov = user_update::createAndExecuteAdjustmentMovement(&db, chk13Code, "2026-11-20", {makeAdjMovRec(pidA, "AVAILABLE", "WARRANTY", snShiftA)}, "Reject WARRANTY ShiftA");
             assert(!rFailMov.success);
             assert(rFailMov.message.find("Bảo hành") != std::string::npos);
             assert(rFailMov.message.find("Khả dụng") != std::string::npos);
@@ -1482,7 +1520,7 @@ int main(int argc, char* argv[]) {
             bool isDisc = false;
             assert(hasCandidateSerial(candMov, snShiftA, &isDisc) && isDisc);
         }
-        assert(user_update::createAndExecuteAdjustmentMovement(&db, chk13Code, "2026-11-20", {{pidA, "AVAILABLE", "WARRANTY", snShiftA}}, "Bucket 3 final").success);
+        assert(user_update::createAndExecuteAdjustmentMovement(&db, chk13Code, "2026-11-20", {makeAdjMovRec(pidA, "AVAILABLE", "WARRANTY", snShiftA)}, "Bucket 3 final").success);
         {
             InventoryCheckReconciliationDialog reconB3d(&db, chk13Id);
             reconB3d.show();
@@ -1597,7 +1635,7 @@ int main(int argc, char* argv[]) {
 
             std::string ordA, shipA;
             int shipIdA = createOutShip("SELLING", inCustCode, pidA, 1, "13d scope test", ordA, shipA);
-            assert(user_update::dispatchUnitsForShipmentBatch(&db, shipIdA, {{pidA, snLegitA}}).success);
+            assert(user_update::dispatchUnitsForShipmentBatch(&db, shipIdA, {makeDispatchRec(pidA, snLegitA)}).success);
 
             Record fakeSh;
             fakeSh.set("unit_id", Value(uidForeignB));
@@ -1698,7 +1736,7 @@ int main(int argc, char* argv[]) {
             auto* cb = dlg.findChild<QComboBox*>();
             assert(cb && comboHasData(cb, "PENDING") && comboHasData(cb, "PROCESSING") && comboHasData(cb, "CANCELLED"));
             assert(!comboHasData(cb, "COMPLETED"));
-            assert(!user_update::updateTransactionStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
+            assert(!user_update::updateStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
             dlg.close();
         }
 
@@ -1737,7 +1775,7 @@ int main(int argc, char* argv[]) {
             auto* saveBtn = dlg.findChild<QPushButton*>("saveBtn");
             assert(cb && !comboHasData(cb, "COMPLETED") && !cb->isEnabled());
             assert(saveBtn && !saveBtn->isEnabled());
-            assert(!user_update::updateTransactionStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
+            assert(!user_update::updateStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
             dlg.close();
         }
 
@@ -1780,11 +1818,11 @@ int main(int argc, char* argv[]) {
             dlg.close();
         }
         // Note editable while PROCESSING
-        assert(user_update::updateTransactionNote(&db, "inbound_transaction", in14Id, "14a updated while processing").success);
+        assert(user_update::updateNote(&db, "inbound_transaction", in14Id, "14a updated while processing").success);
         // Complete parent
-        assert(user_update::updateTransactionStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
+        assert(user_update::updateStatus(&db, "inbound_transaction", in14Id, "COMPLETED").success);
         // Note locked on COMPLETED
-        assert(!user_update::updateTransactionNote(&db, "inbound_transaction", in14Id, "14a locked fail").success);
+        assert(!user_update::updateNote(&db, "inbound_transaction", in14Id, "14a locked fail").success);
         {
             TransactionHubWidget hub(HubType::INBOUND, &db, "Test Hub", "Desc");
             hub.setMasterColumns({"Mã đơn", "Đối tác", "Ngày đặt", "Trạng thái", "Ghi chú"},
@@ -1841,14 +1879,14 @@ int main(int argc, char* argv[]) {
                 sdlg.close();
             }
 
-            assert(user_update::updateTransactionStatus(&db, "outbound_transaction", out14Id, "CANCELLED").success);
+            assert(user_update::updateStatus(&db, "outbound_transaction", out14Id, "CANCELLED").success);
             int shipCount = 0;
             for (const auto& sr : shipTbl->view("outbound_transaction_id", Value(out14Id))) {
                 assert(std::get<std::string>(sr.get("status")) == "CANCELLED");
                 shipCount++;
             }
             assert(shipCount == 2);
-            assert(!user_update::updateTransactionNote(&db, "outbound_transaction", out14Id, "locked after cancel").success);
+            assert(!user_update::updateNote(&db, "outbound_transaction", out14Id, "locked after cancel").success);
 
             TransactionHubWidget hub(HubType::OUTBOUND, &db, "Test Out Hub", "Desc");
             hub.setMasterColumns({"Mã đơn", "Đối tác", "Ngày đặt", "Trạng thái", "Ghi chú"},
@@ -1898,7 +1936,7 @@ int main(int argc, char* argv[]) {
             assert(std::get<std::string>(chkTbl->getRecordById(chk14Id)->get("status")) == "PENDING");
 
             // Complete check -> notes locked in DB & UI
-            assert(user_update::completeInventoryCheck(&db, chk14Id).success);
+            assert(user_update::updateStatus(&db, "inventory_check", chk14Id, "COMPLETED").success);
             assert(!user_update::updateInventoryCheckQuantity(&db, cqId, aA, aW, aS, "Locked row note").success);
             assert(!user_update::updateRecord(&db, "inventory_check", chk14Id, {"note"}, {Value(std::string("Locked header note"))}).success);
 
@@ -1930,7 +1968,7 @@ int main(int argc, char* argv[]) {
             assert(statusCb && comboHasData(statusCb, "PENDING") && comboHasData(statusCb, "PROCESSING") &&
                    comboHasData(statusCb, "COMPLETED") && comboHasData(statusCb, "CANCELLED"));
 
-            assert(user_update::updateAdjustmentMovementNote(&db, mov14Id, "14d note updated").success);
+            assert(user_update::updateNote(&db, "adjustment_movement", mov14Id, "14d note updated").success);
 
             // PENDING -> PROCESSING via statusCombo rebuilds options (drops PENDING & CANCELLED)
             int procIdx = statusCb->findData("PROCESSING");
@@ -1952,7 +1990,7 @@ int main(int argc, char* argv[]) {
             assert(std::get<std::string>(adjMovTbl->getRecordById(mov14Id)->get("status")) == "COMPLETED");
             assert(!statusCb->isEnabled());
             assert(!editNoteBtn->isEnabled());
-            assert(!user_update::updateAdjustmentMovementNote(&db, mov14Id, "14d locked fail").success);
+            assert(!user_update::updateNote(&db, "adjustment_movement", mov14Id, "14d locked fail").success);
             adlg.close();
         }
         std::cout << "  [OK] 14d. AdjustmentMovementDetailDialog note edit, dynamic statusCombo & lock verified.\n";
