@@ -71,7 +71,7 @@ namespace user_query {
 	// HARDWARE CATEGORY, SPEC & CUSTOMER QUERIES
 	// ========================================================
 
-	// 12. Category hardware views joined with `product` (`<cat>_id`, `product_code`, `product_name`, category spec columns, `is_sold`).
+	// 12. Category hardware views joined with `product` (`<cat>_id`, `product_id`, `product_code`, `product_name`, category spec columns, `is_sold`).
 	// Each supports optional filtering by `is_sold` or any indexed category spec column (HashTree).
 	void cpu_query(Database *db, Vector<Record> &results, const string& indexedColumn = "", const Value& val = Value());
 	void gpu_query(Database *db, Vector<Record> &results, const string& indexedColumn = "", const Value& val = Value());
@@ -108,9 +108,6 @@ namespace user_query {
 
 	// Collects all units belonging to `productIds` (`unit_id`, `serial`, `product_id`, `status`, `product_name`, `product_code`).
 	void get_candidate_units_for_order(Database *db, const Vector<int>& productIds, Vector<Record>& results);
-
-	// Returns raw records for every customer (both individual and business) in the `customer` table.
-	void all_customers_query(Database *db, Vector<Record> &results);
 
 	// Returns per-product batch allocation progress and current warehouse stock for an inbound/outbound order.
 	// Record keys: `product_id`, `product_code`, `product_name`, `ordered_qty`, `already_allocated_qty`, `remaining_to_allocate`, `current_stock_avail`, `current_stock_wrt`, `current_stock_scrap` (`int`/`string`).
@@ -156,9 +153,6 @@ namespace user_query {
 	// `outOrder` keys: `txn_id` (int), `type` (string), `status` (string), `order_at` (string), `source_code` (string), `note` (string).
 	bool get_order_by_code(Database* db, const string& orderCode, bool isInbound, Record& outOrder);
 
-	// Looks up `delivery_id` or `shipment_id` from `logisticsCode` via Hash index; returns 0 if not found.
-	int resolve_logistics_id_by_code(Database* db, const string& logisticsCode, bool isInbound);
-
 	// Finds a single `product_id` via O(1) Hash lookup (`product_code`/`barcode`/`sku`), falling back to case-insensitive multi-token search.
 	// Sets `isSoldOut = true` if the matched product is discontinued (`is_sold == false`); returns -1 if not found.
 	int search_single_product(Database* db, const string& keyword, bool& isSoldOut);
@@ -174,12 +168,6 @@ namespace user_query {
 	bool get_product_display_info(
 		Database* db, int productId, string& productCode, string& productName, bool& isSold
 	);
-
-	// Looks up `product_id` from `product_code` via Hash index; returns -1 if not found.
-	int resolve_product_id_by_code(Database* db, const string& productCode);
-
-	// Looks up `customer_id` from `customer_code` via Hash index; returns -1 if not found.
-	int resolve_customer_id_by_code(Database* db, const string& customerCode);
 
 	// Returns true if at least one product in `product` references `brandName`.
 	bool is_brand_referenced_by_product(Database* db, const string& brandName);

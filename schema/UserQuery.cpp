@@ -514,6 +514,7 @@ void category_hardware_query(Database *db, const string &categoryName, Vector<Re
 
 		Record out;
 		copyDual(out, cat, crow, cat + "_id");
+		copyDual(out, "product", *prow, "product_id");
 		copyCol(out, "product.product_code", *prow, "product_code");
 		copyCol(out, "product.product_name", *prow, "product_name");
 
@@ -1041,13 +1042,6 @@ void get_candidate_units_for_order(Database *db, const Vector<int> &productIds, 
 	}
 }
 
-void all_customers_query(Database *db, Vector<Record> &results) {
-	results.clear();
-	const Table *custTable = db ? db->getTable("customer") : nullptr;
-	if (!custTable) return;
-	for (const auto &r : custTable->view()) results.push_back(r);
-}
-
 void get_logistics_batch_allocation_info(Database *db, int txnId, bool isInbound, Vector<Record> &items) {
 	items.clear();
 	if (!db || txnId <= 0) return;
@@ -1326,12 +1320,6 @@ bool get_order_by_code(Database *db, const string &orderCode, bool isInbound, Re
 	return false;
 }
 
-int resolve_logistics_id_by_code(Database *db, const string &logisticsCode, bool isInbound) {
-	if (!db || logisticsCode.empty()) return 0;
-	const Table *t = db->getTable(isInbound ? "delivery" : "shipment");
-	return valueIntOr(findFirstValue(t, isInbound ? "delivery_code" : "shipment_code", Value(logisticsCode)), 0);
-}
-
 int search_single_product(Database *db, const string &keyword, bool &isSoldOut) {
 	isSoldOut = false;
 	if (!db || keyword.empty()) return -1;
@@ -1398,16 +1386,6 @@ bool get_product_display_info(Database *db, int productId, string &productCode, 
 	productName = getValStr(*r, "product_name");
 	isSold = getBool(*r, "is_sold", true);
 	return true;
-}
-
-int resolve_product_id_by_code(Database *db, const string &productCode) {
-	if (!db || productCode.empty()) return -1;
-	return valueIntOr(findFirstValue(db->getTable("product"), "product_code", Value(productCode), "product_id"), -1);
-}
-
-int resolve_customer_id_by_code(Database *db, const string &customerCode) {
-	if (!db || customerCode.empty()) return -1;
-	return valueIntOr(findFirstValue(db->getTable("customer"), "customer_code", Value(customerCode), "customer_id"), -1);
 }
 
 bool is_brand_referenced_by_product(Database *db, const string &brandName) {

@@ -48,7 +48,7 @@ private:
     QStringList loadColumnOptions(const QString& tableName, const QString& colName);
     void updateCategoryFilterOptions();
 
-    int resolveProductId(const Record& rec, const std::string& catTable = "") const;
+    int resolveProductId(const Record& rec) const;
     int resolveCustomerId(const Record& rec) const;
     static bool isEditableSpecSubTable(const QString& tableName);
 

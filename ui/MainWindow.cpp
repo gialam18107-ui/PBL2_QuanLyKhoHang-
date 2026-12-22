@@ -2691,69 +2691,25 @@ void MainWindow::markDirty(const QString& summary)
     }
 }
 
-int MainWindow::resolveProductId(const Record& rec, const std::string& catTable) const
+int MainWindow::resolveProductId(const Record& rec) const
 {
-    if (!db) return -1;
-
     if (rec.has("product_id") && holds_alternative<int>(rec.get("product_id"))) {
         return get<int>(rec.get("product_id"));
     }
     if (rec.has("product.product_id") && holds_alternative<int>(rec.get("product.product_id"))) {
         return get<int>(rec.get("product.product_id"));
     }
-
-    // Category hardware queries store <cat>_id (e.g. cpu_id, gpu_id)
-    if (!catTable.empty()) {
-        std::string specPk = catTable + "_id";
-        if (rec.has(specPk) && holds_alternative<int>(rec.get(specPk))) {
-            int specId = get<int>(rec.get(specPk));
-            const Table* specTbl = db->getTable(catTable);
-            if (specTbl) {
-                const Record* sRec = specTbl->getRecordById(specId);
-                if (sRec && sRec->has("product_id") && holds_alternative<int>(sRec->get("product_id"))) {
-                    return get<int>(sRec->get("product_id"));
-                }
-            }
-        }
-    }
-
-    // Fallback: match product_code in product table
-    std::string code;
-    if (rec.has("product.product_code") && holds_alternative<std::string>(rec.get("product.product_code"))) {
-        code = get<std::string>(rec.get("product.product_code"));
-    } else if (rec.has("product_code") && holds_alternative<std::string>(rec.get("product_code"))) {
-        code = get<std::string>(rec.get("product_code"));
-    }
-
-    if (!code.empty()) {
-        return user_query::resolve_product_id_by_code(db, code);
-    }
-
     return -1;
 }
 
 int MainWindow::resolveCustomerId(const Record& rec) const
 {
-    if (!db) return -1;
-
     if (rec.has("customer_id") && holds_alternative<int>(rec.get("customer_id"))) {
         return get<int>(rec.get("customer_id"));
     }
     if (rec.has("customer.customer_id") && holds_alternative<int>(rec.get("customer.customer_id"))) {
         return get<int>(rec.get("customer.customer_id"));
     }
-
-    std::string code;
-    if (rec.has("customer.customer_code") && holds_alternative<std::string>(rec.get("customer.customer_code"))) {
-        code = get<std::string>(rec.get("customer.customer_code"));
-    } else if (rec.has("customer_code") && holds_alternative<std::string>(rec.get("customer_code"))) {
-        code = get<std::string>(rec.get("customer_code"));
-    }
-
-    if (!code.empty()) {
-        return user_query::resolve_customer_id_by_code(db, code);
-    }
-
     return -1;
 }
 
@@ -2778,7 +2734,7 @@ void MainWindow::setupCrudWiring()
     // --------------------------------------------------------
     // 1. Product CRUD on PRODUCT_QUANTITY & 8 Category Views
     // --------------------------------------------------------
-    auto wireProductCrud = [this](QueryTableWidget* widget, const QString& defaultCategory, const std::string& catTable) {
+    auto wireProductCrud = [this](QueryTableWidget* widget, const QString& defaultCategory) {
         if (!widget) return;
 
         widget->setCrudCallbacks(
@@ -2790,8 +2746,8 @@ void MainWindow::setupCrudWiring()
                 }
             },
             // Edit Product & Hardware Specs
-            [this, catTable](const Record& rec) {
-                int pid = resolveProductId(rec, catTable);
+            [this](const Record& rec) {
+                int pid = resolveProductId(rec);
                 if (pid <= 0) {
                     QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được khóa chính sản phẩm cần chỉnh sửa.");
                     return;
@@ -2802,8 +2758,8 @@ void MainWindow::setupCrudWiring()
                 }
             },
             // Delete Product (Rule 4.1 & 6.3.1: 0 stock & no transaction history)
-            [this, catTable](const Record& rec) {
-                int pid = resolveProductId(rec, catTable);
+            [this](const Record& rec) {
+                int pid = resolveProductId(rec);
                 if (pid <= 0) {
                     QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được khóa chính sản phẩm cần xóa.");
                     return;
@@ -2943,8 +2899,8 @@ void MainWindow::setupCrudWiring()
     }
 
     // Quick Toggle Selling Status (Rule 4.2: product.is_sold)
-        widget->setExtraAction("🔄 Đổi trạng thái", [this, catTable, widget](const Record& rec) {
-            int pid = resolveProductId(rec, catTable);
+        widget->setExtraAction("🔄 Đổi trạng thái", [this, widget](const Record& rec) {
+            int pid = resolveProductId(rec);
             if (pid <= 0 || !db) return;
             string pCodeStr, pNameStr; bool curSold = true;
             if (!user_query::get_product_display_info(db, pid, pCodeStr, pNameStr, curSold)) return;
@@ -2976,15 +2932,15 @@ void MainWindow::setupCrudWiring()
         });
     };
 
-    wireProductCrud(productQuantityWidget, "", "");
-    wireProductCrud(cpuWidget, "CPU", "cpu");
-    wireProductCrud(gpuWidget, "GPU", "gpu");
-    wireProductCrud(mainboardWidget, "MAINBOARD", "mainboard");
-    wireProductCrud(ramWidget, "RAM", "ram");
-    wireProductCrud(ssdWidget, "SSD", "ssd");
-    wireProductCrud(psuWidget, "PSU", "psu");
-    wireProductCrud(coolingWidget, "COOLING", "cooling");
-    wireProductCrud(caseWidget, "CASE", "case");
+    wireProductCrud(productQuantityWidget, "");
+    wireProductCrud(cpuWidget, "CPU");
+    wireProductCrud(gpuWidget, "GPU");
+    wireProductCrud(mainboardWidget, "MAINBOARD");
+    wireProductCrud(ramWidget, "RAM");
+    wireProductCrud(ssdWidget, "SSD");
+    wireProductCrud(psuWidget, "PSU");
+    wireProductCrud(coolingWidget, "COOLING");
+    wireProductCrud(caseWidget, "CASE");
 
     // --------------------------------------------------------
     // 2. Customer CRUD on Individual & Business Views

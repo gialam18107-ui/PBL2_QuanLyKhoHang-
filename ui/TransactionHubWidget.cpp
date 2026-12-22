@@ -2184,10 +2184,6 @@ void TransactionHubWidget::onUpdateLogisticsClicked()
 
     if (parentCode.isEmpty()) parentCode = QString::fromStdString(currentOrderCode);
 
-    // Fallback lookup if logId not found but batchCode exists
-    if (logId <= 0 && !batchCode.isEmpty() && db) {
-        logId = user_query::resolve_logistics_id_by_code(db, batchCode.toStdString(), hubType == HubType::INBOUND);
-    }
     if (logId <= 0) {
         QMessageBox::critical(this, "Lỗi dữ liệu",
             hubType == HubType::INBOUND

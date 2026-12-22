@@ -1023,7 +1023,7 @@ void OrderDialog::populateCustomers(const QString& selectCode)
     if (!db) return;
 
     Vector<Record> rows;
-    user_query::all_customers_query(db, rows);
+    user_query::auxiliary_spec_query(db, "customer", rows);
 
     int targetIdx = -1;
     for (size_t i = 0; i < rows.size(); ++i) {
