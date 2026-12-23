@@ -471,10 +471,19 @@ namespace user_create
         return code;
     }
 
-    OperationResult insertRecord(Database* db, const std::string& tableName, const Record& r)
+    OperationResult createSpecValue(Database* db, const std::string& specTableName, const std::string& specValue)
     {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
-        return db->insertRecord(tableName, r);
+        if (specTableName.empty() || specValue.empty()) {
+            return OperationResult{false, "Tên bảng thông số và giá trị thông số không được để trống.", 0};
+        }
+        const Table* tbl = db->getTable(specTableName);
+        if (!tbl || !tbl->getColumn("spec")) {
+            return OperationResult{false, "Bảng thông số '" + specTableName + "' không hợp lệ.", 0};
+        }
+        Record r;
+        r.set("spec", specValue);
+        return db->insertRecord(specTableName, r);
     }
 
     // ========================================================

@@ -116,9 +116,7 @@ void ProductDialog::ensureSpecOptionExists(const std::string& specTableName, con
         return;
     }
 
-    Record rec;
-    rec.set("spec", specValue);
-    user_create::insertRecord(db, specTableName, rec);
+    user_create::createSpecValue(db, specTableName, specValue);
 }
 
 void ProductDialog::setupUI()

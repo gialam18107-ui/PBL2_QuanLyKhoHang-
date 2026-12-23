@@ -10,8 +10,8 @@
 
 namespace user_create
 {
-    // Generic record insertion delegating schema, NOT NULL, UNIQUE, and FK checks to Database::insertRecord.
-    OperationResult insertRecord(Database* db, const std::string& tableName, const Record& r);
+    // Inserts a new value into an auxiliary hardware spec table (requires table to have a `spec` column).
+    OperationResult createSpecValue(Database* db, const std::string& specTableName, const std::string& specValue);
 
     // Atomically creates a product (zeroed stock counters, default is_sold = true) and its hardware spec row.
     OperationResult createProduct(

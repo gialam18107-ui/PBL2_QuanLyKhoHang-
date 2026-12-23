@@ -3328,9 +3328,7 @@ void MainWindow::onAddAuxSpecOrBrand()
             }
         }
 
-        Record newRec;
-        newRec.set("spec", val.toStdString());
-        OperationResult res = user_create::insertRecord(db, tblStd, newRec);
+        OperationResult res = user_create::createSpecValue(db, tblStd, val.toStdString());
         if (!res.success) {
             QMessageBox::critical(&dlg, "Không thể thêm thông số", QString::fromStdString(res.message));
             return;
