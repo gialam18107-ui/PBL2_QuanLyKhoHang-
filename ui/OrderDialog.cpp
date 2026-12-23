@@ -1037,7 +1037,6 @@ void OrderDialog::populateCustomers(const QString& selectCode)
 
         if (code.isEmpty()) continue;
         QString typeTag = (type == "business") ? "Doanh nghiệp" : "Cá nhân";
-        if (code == "BS-0000000") typeTag = "Đối tác kiểm kê nội bộ";
         QString label = QString("%1 — %2 (%3)").arg(code, name, typeTag);
         customerCombo->addItem(label, code);
         if (!selectCode.isEmpty() && code == selectCode) {
@@ -1383,12 +1382,15 @@ void OrderDialog::onSaveOrder()
     QString orderDate = orderDateEdit->date().toString("yyyy-MM-dd");
     QString note = noteEdit->text().trimmed();
 
-    Vector<Pair<int, int>> items;
+    Vector<Record> items;
     for (const auto& li : lineItems) {
-        items.push_back(Pair<int, int>(li.productId, li.orderedQty));
+        Record it;
+        it.set("product_id", li.productId);
+        it.set("quantity", li.orderedQty);
+        items.push_back(std::move(it));
     }
 
-    OperationResult res;
+    Vector<Pair<std::string, Vector<Record>>> batchInputs;
 
     // Check if user selected multi-batch scheduling (Rule 4.3)
     if (multiBatchRadio && multiBatchRadio->isChecked()) {
@@ -1400,7 +1402,6 @@ void OrderDialog::onSaveOrder()
             return;
         }
 
-        Vector<user_create::LogisticsBatchInput> batchInputs;
         for (size_t b = 0; b < scheduleBatches.size(); ++b) {
             const auto& def = scheduleBatches[b];
             if (def.expectedDate.isEmpty() || def.expectedDate < orderDate) {
@@ -1409,21 +1410,23 @@ void OrderDialog::onSaveOrder()
                 return;
             }
 
-            user_create::LogisticsBatchInput bi;
-            bi.expectedDate = def.expectedDate.toStdString();
+            Vector<Record> bItems;
             for (size_t i = 0; i < lineItems.size(); ++i) {
                 int q = (i < def.allocatedQuantities.size()) ? def.allocatedQuantities[i] : 0;
                 if (q > 0) {
-                    bi.items.push_back(Pair<int, int>(lineItems[i].productId, q));
+                    Record bi;
+                    bi.set("product_id", lineItems[i].productId);
+                    bi.set("quantity", q);
+                    bItems.push_back(std::move(bi));
                 }
             }
-            if (bi.items.empty()) {
+            if (bItems.empty()) {
                 QMessageBox::warning(this,
                     hubType == HubType::INBOUND ? "Đợt nhận hàng rỗng" : "Đợt xuất hàng rỗng",
                     QString("Đợt %1 chưa được phân bổ số lượng cho bất kỳ mặt hàng nào.").arg(b + 1));
                 return;
             }
-            batchInputs.push_back(bi);
+            batchInputs.push_back(Pair<std::string, Vector<Record>>(def.expectedDate.toStdString(), std::move(bItems)));
         }
 
         // Validate sum of allocated quantities == ordered_quantity (Rule 4.3)
@@ -1440,10 +1443,6 @@ void OrderDialog::onSaveOrder()
                 return;
             }
         }
-
-        res = (hubType == HubType::INBOUND)
-            ? user_create::createInboundOrderWithDeliveries(db, txnType.toStdString(), custCode.toStdString(), items, batchInputs, orderDate.toStdString(), note.toStdString(), sourceCode.toStdString())
-            : user_create::createOutboundOrderWithShipments(db, txnType.toStdString(), custCode.toStdString(), items, batchInputs, orderDate.toStdString(), note.toStdString(), sourceCode.toStdString());
     } else {
         QString expectedDate = expectedDateEdit->date().toString("yyyy-MM-dd");
         if (expectedDate < orderDate) {
@@ -1452,11 +1451,13 @@ void OrderDialog::onSaveOrder()
             expectedDateEdit->setFocus();
             return;
         }
-
-        res = (hubType == HubType::INBOUND)
-            ? user_create::createInboundOrder(db, txnType.toStdString(), custCode.toStdString(), items, orderDate.toStdString(), expectedDate.toStdString(), note.toStdString(), sourceCode.toStdString())
-            : user_create::createOutboundOrder(db, txnType.toStdString(), custCode.toStdString(), items, orderDate.toStdString(), expectedDate.toStdString(), note.toStdString(), sourceCode.toStdString());
+        batchInputs.push_back(Pair<std::string, Vector<Record>>(expectedDate.toStdString(), items));
     }
+
+    OperationResult res = user_create::createOrder(
+        db, hubType == HubType::INBOUND, txnType.toStdString(), custCode.toStdString(),
+        items, batchInputs, orderDate.toStdString(), note.toStdString(), sourceCode.toStdString()
+    );
 
     if (!res.success) {
         QMessageBox::critical(this, "Không thể tạo đơn hàng", QString::fromStdString(res.message));
@@ -2827,36 +2828,13 @@ void LogisticsBatchDialog::onSave()
         return;
     }
 
-    OperationResult res = (hubType == HubType::INBOUND)
-        ? user_create::createDeliveryBatch(db, txnId, expDate.toStdString(), batchItems)
-        : user_create::createShipmentBatch(db, txnId, expDate.toStdString(), batchItems);
-
-    if (!res.success) {
-        QMessageBox::critical(this,
-            hubType == HubType::INBOUND ? "Không thể tạo đợt nhận hàng" : "Không thể tạo đợt xuất hàng",
-            QString::fromStdString(res.message));
-        return;
-    }
-
-    size_t pos = res.message.rfind(": ");
-    if (pos != std::string::npos) {
-        createdBatchCode = QString::fromStdString(res.message.substr(pos + 2)).trimmed();
-    }
-    if (createdBatchCode.isEmpty() && db && res.affectedCount > 0) {
-        const Table* tbl = db->getTable(hubType == HubType::INBOUND ? "delivery" : "shipment");
-        if (tbl) {
-            const Record* r = tbl->getRecordById(res.affectedCount);
-            if (r) {
-                std::string col = (hubType == HubType::INBOUND) ? "delivery_code" : "shipment_code";
-                if (r->has(col) && holds_alternative<std::string>(r->get(col))) {
-                    createdBatchCode = QString::fromStdString(get<std::string>(r->get(col)));
-                }
-            }
-        }
-    }
-
-    QMessageBox::information(this, "Thành công", QString::fromStdString(res.message));
-    accept();
+    // Rule 4.3: Adding delivery/shipment batches after order creation is strictly prohibited.
+    QMessageBox::critical(this,
+        hubType == HubType::INBOUND ? "Không thể tạo đợt nhận hàng" : "Không thể tạo đợt xuất hàng",
+        hubType == HubType::INBOUND
+            ? "Không được phép tạo thêm đợt giao hàng sau khi đã xác nhận đơn nhập."
+            : "Không được phép tạo thêm đợt xuất hàng sau khi đã xác nhận đơn xuất.");
+    return;
 }
 
 // ============================================================================
@@ -6264,10 +6242,14 @@ void UnitEntryDialog::onSaveChanges()
 
     int savedPendingInCount = 0;
     if (pendingInCount > 0) {
-        Vector<user_create::BatchReceiveUnitEntry> entries;
+        Vector<Record> entries;
         entries.reserve(pendingInboundUnits.size());
         for (const auto& u : pendingInboundUnits) {
-            entries.push_back({u.productId, u.status, u.serial});
+            Record e;
+            e.set("product_id", u.productId);
+            e.set("target_status", u.status);
+            e.set("serial", u.serial);
+            entries.push_back(std::move(e));
         }
 
         OperationResult res = user_create::receiveUnitsForDeliveryBatch(db, logId, entries);
@@ -6718,7 +6700,11 @@ bool UnitEntryDialog::recordCustomSerial(const QString& serial, QString& outErrM
             transactionType == "WARRANTY_REPLACEMENT" || transactionType == "WRP") {
             targetSt = "WARRANTY";
         }
-        OperationResult res = user_create::receiveUnitsForDelivery(db, logId, pid, targetSt.toStdString(), 1, {serialStd});
+        Record recvEntry;
+        recvEntry.set("product_id", pid);
+        recvEntry.set("target_status", targetSt.toStdString());
+        recvEntry.set("serial", serialStd);
+        OperationResult res = user_create::receiveUnitsForDeliveryBatch(db, logId, {recvEntry});
 
         if (!res.success) {
             outErrMsg = QString::fromStdString(res.message);
@@ -6769,9 +6755,11 @@ bool UnitEntryDialog::recordCustomSerial(const QString& serial, QString& outErrM
             targetSt = "WARRANTY";
         }
 
-        OperationResult res = user_create::receiveUnitsForDelivery(
-            db, logId, pid, targetSt.toStdString(), 1, {serialStd}
-        );
+        Record recvEntry;
+        recvEntry.set("product_id", pid);
+        recvEntry.set("target_status", targetSt.toStdString());
+        recvEntry.set("serial", serialStd);
+        OperationResult res = user_create::receiveUnitsForDeliveryBatch(db, logId, {recvEntry});
         if (!res.success) {
             outErrMsg = QString::fromStdString(res.message);
             return false;

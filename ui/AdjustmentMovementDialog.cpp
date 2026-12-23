@@ -619,14 +619,14 @@ void AdjustmentMovementCreateDialog::onSaveMovement()
     QString adjDate = dateEdit->date().toString("yyyy-MM-dd");
     QString note = noteEdit->text().trimmed();
 
-    Vector<user_create::AdjustMovementItem> items;
+    Vector<Record> items;
     for (const auto& s : stagedItems) {
-        user_create::AdjustMovementItem it;
-        it.productId = s.productId;
-        it.fromStatus = s.fromStatus.toStdString();
-        it.toStatus = s.toStatus.toStdString();
-        it.quantity = s.quantity;
-        items.push_back(it);
+        Record it;
+        it.set("product_id", s.productId);
+        it.set("from_status", s.fromStatus.toStdString());
+        it.set("to_status", s.toStatus.toStdString());
+        it.set("quantity", s.quantity);
+        items.push_back(std::move(it));
     }
 
     OperationResult res = user_create::createAdjustmentMovement(

@@ -697,10 +697,6 @@ namespace user_update
         const Record* cRec = custTable->getRecordById(customerId);
         if (!cRec) return OperationResult{false, "Không tìm thấy khách hàng tương ứng trong danh mục.", 0};
 
-        if (customerId == 0 || getStr(cRec, "customer_code") == "BS-0000000") {
-            return OperationResult{false, "Không thể sửa thông tin của khách hàng hệ thống mặc định (BS-0000000).", 0};
-        }
-
         std::string custType = getStr(cRec, "type");
         TxGuard tx(db);
         if (!tx.begin()) {
@@ -1047,18 +1043,9 @@ namespace user_update
                 return OperationResult{false, "Đơn xuất hàng chỉ cho phép trạng thái kết thúc là 'Đã xuất'.", 0};
             }
         } else {
-            if (newStatus == "OUT") {
-                return OperationResult{false, "Đơn nhập kho không cho phép linh kiện có trạng thái 'Đã xuất'.", 0};
-            }
-            if ((txnType == "PURCHASING" || txnType == "PUR") && newStatus != "AVAILABLE" && newStatus != "SCRAPPED") {
-                return OperationResult{false, "Đơn mua mới chỉ cho phép chuyển đổi giữa 'Khả dụng' và 'Lỗi/hỏng'.", 0};
-            }
-            if ((txnType == "WARRANTY_REPLACEMENT" || txnType == "WRP" || txnType == "WARRANTY_CHECKING" || txnType == "WCK") && newStatus != "WARRANTY") {
-                return OperationResult{false, "Đơn " + schema_i18n::orderTypeVi(txnType) + " chỉ cho phép trạng thái 'Bảo hành'.", 0};
-            }
-            if ((txnType == "CUSTOMER_RETURN" || txnType == "CRT" || txnType == "ADJUSTMENT_IN" || txnType == "ADJ") && !isInternalUnitStatus(newStatus)) {
-                return OperationResult{false, "Đơn " + schema_i18n::orderTypeVi(txnType) + " chỉ cho phép chọn trạng thái 'Khả dụng', 'Bảo hành' hoặc 'Lỗi/hỏng'.", 0};
-            }
+            std::string effTarget = newStatus;
+            OperationResult stRes = user_internal::validateInboundTargetStatus(txnType, effTarget);
+            if (!stRes) return stRes;
         }
 
         TableView matchedUnits = unitTable->view("serial", Value(serial));

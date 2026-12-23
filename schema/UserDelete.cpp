@@ -116,10 +116,6 @@ namespace user_delete
             return OperationResult{false, "Không tìm thấy khách hàng tương ứng trong danh mục.", 0};
         }
 
-        if (customerId == 0 || getStr(cRec, "customer_code") == "BS-0000000") {
-            return OperationResult{false, "Không thể xóa khách hàng hệ thống mặc định (BS-0000000).", 0};
-        }
-
         if (hasMatchingRecord(db->getTable("inbound_transaction"), "customer_id", customerId)) {
             return OperationResult{false, "Không thể xóa khách hàng: Đã có lịch sử trong Đơn nhập kho. Quy định kế toán yêu cầu bảo lưu chứng từ.", 0};
         }

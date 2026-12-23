@@ -2961,10 +2961,6 @@ void MainWindow::setupCrudWiring()
                     QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được ID khách hàng cần chỉnh sửa.");
                     return;
                 }
-                if (cid == 0) {
-                    QMessageBox::warning(this, "Khách hàng hệ thống", "Không thể sửa thông tin của khách hàng hệ thống mặc định (BS-0000000).");
-                    return;
-                }
                 CustomerDialog dlg(db, cid, this);
                 if (dlg.exec() == QDialog::Accepted) {
                     notifyDataChanged("Đã cập nhật thông tin liên hệ khách hàng");
@@ -2974,10 +2970,6 @@ void MainWindow::setupCrudWiring()
                 int cid = resolveCustomerId(rec);
                 if (cid < 0) {
                     QMessageBox::critical(this, "Lỗi dữ liệu", "Không xác định được ID khách hàng cần xóa.");
-                    return;
-                }
-                if (cid == 0) {
-                    QMessageBox::warning(this, "Khách hàng hệ thống", "Không thể xóa khách hàng hệ thống mặc định (BS-0000000).");
                     return;
                 }
                 const Table* custTable = db ? db->getTable("customer") : nullptr;

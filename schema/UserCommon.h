@@ -541,6 +541,38 @@ inline OperationResult createAdjustmentOrderSkeleton(
     return insertDetails(m.logDetTbl, m.logFkCol, outLogisticsId, "received_quantity");
 }
 
+// Validates (and defaults when empty) the target status of a unit entering an inbound transaction.
+// Enforces PUR (AVAILABLE/SCRAPPED), WRP/WCK (WARRANTY), CRT/ADJ (internal statuses), and forbids OUT.
+inline OperationResult validateInboundTargetStatus(const std::string& inType, std::string& effTarget)
+{
+    const bool isPurch = (inType == "PURCHASING" || inType == "PUR");
+    const bool isWrp = (inType == "WARRANTY_REPLACEMENT" || inType == "WRP");
+    const bool isWck = (inType == "WARRANTY_CHECKING" || inType == "WCK");
+    const bool isCrt = (inType == "CUSTOMER_RETURN" || inType == "CRT");
+    const bool isAdj = (inType == "ADJUSTMENT_IN" || inType == "ADJ");
+
+    if (effTarget.empty()) {
+        effTarget = (isWrp || isWck) ? "WARRANTY" : "AVAILABLE";
+    }
+    if (isPurch && effTarget != "AVAILABLE" && effTarget != "SCRAPPED") {
+        return OperationResult{false, "Đơn mua mới chỉ được nhận linh kiện với trạng thái 'Khả dụng' hoặc 'Lỗi/hỏng'.", 0};
+    }
+    if (isWrp && effTarget != "WARRANTY") {
+        return OperationResult{false, "Đơn đổi bảo hành hãng chỉ được nhận linh kiện với trạng thái 'Bảo hành'.", 0};
+    }
+    if (isWck && effTarget != "WARRANTY") {
+        return OperationResult{false, "Đơn nhận bảo hành chỉ được nhận linh kiện với trạng thái 'Bảo hành'.", 0};
+    }
+    if ((isCrt || isAdj) && !isInternalUnitStatus(effTarget)) {
+        std::string label = isCrt ? "Đơn khách trả hàng" : "Đơn nhập điều chỉnh";
+        return OperationResult{false, label + " chỉ được nhận linh kiện với trạng thái 'Khả dụng', 'Bảo hành' hoặc 'Lỗi/hỏng'.", 0};
+    }
+    if (effTarget == "OUT") {
+        return OperationResult{false, "Trạng thái nhận của đơn nhập kho không được là 'Đã xuất'.", 0};
+    }
+    return OperationResult{true, "", 0};
+}
+
 } // namespace user_internal
 
 #endif // USER_COMMON_H

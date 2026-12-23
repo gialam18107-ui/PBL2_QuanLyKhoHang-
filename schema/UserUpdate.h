@@ -43,7 +43,7 @@ namespace user_update
         const std::string& dateStr = ""
     );
 
-    // Updates customer contact fields (protects system customer `BS-0000000`, `customer_code`, ID, and `type`).
+    // Updates customer contact fields (protects `customer_code`, ID, and `type`).
     OperationResult updateCustomerContact(
         Database* db,
         int customerId,

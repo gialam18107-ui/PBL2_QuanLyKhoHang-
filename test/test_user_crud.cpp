@@ -7,6 +7,38 @@
 #include "schema/UserDelete.h"
 #include "data_io/DatabaseIO.h"
 
+namespace {
+
+Record makeItemRec(int productId, int quantity) {
+    Record r;
+    r.set("product_id", productId);
+    r.set("quantity", quantity);
+    return r;
+}
+
+Record makeReceiveRec(int productId, const std::string& targetStatus, const std::string& serial = "") {
+    Record r;
+    r.set("product_id", productId);
+    r.set("target_status", targetStatus);
+    r.set("serial", serial);
+    return r;
+}
+
+Vector<Pair<std::string, Vector<Record>>> makeSingleBatch(const std::string& expectedDate, const Vector<Record>& items) {
+    Vector<Pair<std::string, Vector<Record>>> batches;
+    batches.push_back(Pair<std::string, Vector<Record>>(expectedDate, items));
+    return batches;
+}
+
+Vector<Record> makeReceiveBatch(int productId, const std::string& targetStatus, int qty) {
+    Vector<Record> entries;
+    entries.reserve(static_cast<size_t>(qty));
+    for (int i = 0; i < qty; ++i) entries.push_back(makeReceiveRec(productId, targetStatus));
+    return entries;
+}
+
+} // namespace
+
 int main()
 {
     std::cout << "=================================================" << std::endl;
@@ -152,29 +184,29 @@ int main()
     std::cout << "\n--- [4] Testing Coupled Transactions & Stock Checks ---" << std::endl;
 
     // 4.1 Create Inbound Order (coupled with delivery) using customer_code
-    Vector<Pair<int, int>> inItems;
-    inItems.push_back(Pair<int, int>(1, 10)); // Product 1, qty 10
-    OperationResult cIn = user_create::createInboundOrder(&db, "PURCHASING", "BS-0000001", inItems, "2026-10-25", "2026-10-28", "Test purchasing order");
-    std::cout << "createInboundOrder: success=" << cIn.success << ", msg: " << cIn.message << std::endl;
+    Vector<Record> inItems;
+    inItems.push_back(makeItemRec(1, 10)); // Product 1, qty 10
+    OperationResult cIn = user_create::createOrder(&db, true, "PURCHASING", "BS-0000001", inItems, makeSingleBatch("2026-10-28", inItems), "2026-10-25", "Test purchasing order");
+    std::cout << "createOrder (inbound): success=" << cIn.success << ", msg: " << cIn.message << std::endl;
     assert(cIn.success == true);
 
     // 4.1b Non-existent customer code rejection check
-    OperationResult cInBadCust = user_create::createInboundOrder(&db, "PURCHASING", "NON_EXIST_CODE", inItems, "2026-10-25", "2026-10-28", "Test bad customer");
+    OperationResult cInBadCust = user_create::createOrder(&db, true, "PURCHASING", "NON_EXIST_CODE", inItems, makeSingleBatch("2026-10-28", inItems), "2026-10-25", "Test bad customer");
     std::cout << "Non-existent customer_code check: success=" << cInBadCust.success << " (expected false), msg: " << cInBadCust.message << std::endl;
     assert(cInBadCust.success == false);
 
     // 4.2 Outbound Order Stock Precondition Check: Rule 4.3 allows ordered_quantity > current stock
-    Vector<Pair<int, int>> badOutItems;
-    badOutItems.push_back(Pair<int, int>(1, 999999));
-    OperationResult cOutFail = user_create::createOutboundOrder(&db, "SELLING", "IN-0000001", badOutItems, "2026-10-25", "2026-10-28", "Excessive order");
+    Vector<Record> badOutItems;
+    badOutItems.push_back(makeItemRec(1, 999999));
+    OperationResult cOutFail = user_create::createOrder(&db, false, "SELLING", "IN-0000001", badOutItems, makeSingleBatch("2026-10-28", badOutItems), "2026-10-25", "Excessive order");
     std::cout << "Outbound order with quantity exceeding stock (permitted per Rule 4.3): success=" << cOutFail.success << " (expected true), msg: " << cOutFail.message << std::endl;
     assert(cOutFail.success == true);
 
     // 4.3 Create Outbound Order with available stock using customer_code (1 unit of product 1)
-    Vector<Pair<int, int>> goodOutItems;
-    goodOutItems.push_back(Pair<int, int>(1, 1));
-    OperationResult cOutOk = user_create::createOutboundOrder(&db, "SELLING", "IN-0000001", goodOutItems, "2026-10-25", "2026-10-28", "Normal retail sale");
-    std::cout << "createOutboundOrder with available stock: success=" << cOutOk.success << ", msg: " << cOutOk.message << std::endl;
+    Vector<Record> goodOutItems;
+    goodOutItems.push_back(makeItemRec(1, 1));
+    OperationResult cOutOk = user_create::createOrder(&db, false, "SELLING", "IN-0000001", goodOutItems, makeSingleBatch("2026-10-28", goodOutItems), "2026-10-25", "Normal retail sale");
+    std::cout << "createOrder (outbound) with available stock: success=" << cOutOk.success << ", msg: " << cOutOk.message << std::endl;
     assert(cOutOk.success == true);
 
     // 4.4 Transaction Status Update
@@ -247,122 +279,64 @@ int main()
     std::cout << "\n--- [6] Testing Logistics Batch Allocations & Multi-Batch Orders ---" << std::endl;
 
     // 6.1 Create Inbound Order with explicitly allocated delivery batches
-    Vector<Pair<int, int>> totalInItems;
-    totalInItems.push_back(Pair<int, int>(2, 20)); // Product 2, ordered 20
+    Vector<Record> totalInItems;
+    totalInItems.push_back(makeItemRec(2, 20)); // Product 2, ordered 20
 
-    Vector<user_create::LogisticsBatchInput> delivBatches;
-    user_create::LogisticsBatchInput b1;
-    b1.expectedDate = "2026-11-01";
-    b1.items.push_back(Pair<int, int>(2, 12)); // Batch 1: 12 units
-    delivBatches.push_back(b1);
+    Vector<Pair<std::string, Vector<Record>>> delivBatches;
+    delivBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-01", {makeItemRec(2, 12)}));
+    delivBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-05", {makeItemRec(2, 8)}));
 
-    user_create::LogisticsBatchInput b2;
-    b2.expectedDate = "2026-11-05";
-    b2.items.push_back(Pair<int, int>(2, 8)); // Batch 2: 8 units
-    delivBatches.push_back(b2);
-
-    OperationResult cMultiIn = user_create::createInboundOrderWithDeliveries(
-        &db, "PURCHASING", "BS-0000001", totalInItems, delivBatches, "2026-10-28", "Multi-batch purchasing"
+    OperationResult cMultiIn = user_create::createOrder(
+        &db, true, "PURCHASING", "BS-0000001", totalInItems, delivBatches, "2026-10-28", "Multi-batch purchasing"
     );
-    std::cout << "createInboundOrderWithDeliveries (12 + 8 = 20): success=" << cMultiIn.success << ", msg: " << cMultiIn.message << std::endl;
+    std::cout << "createOrder multi-batch inbound (12 + 8 = 20): success=" << cMultiIn.success << ", msg: " << cMultiIn.message << std::endl;
     assert(cMultiIn.success == true);
 
     // 6.2a Reject batch allocation exceeding ordered quantity (e.g. 15 + 10 = 25 > 20)
-    Vector<user_create::LogisticsBatchInput> badDelivBatches;
-    user_create::LogisticsBatchInput bb1;
-    bb1.expectedDate = "2026-11-01";
-    bb1.items.push_back(Pair<int, int>(2, 15));
-    badDelivBatches.push_back(bb1);
-    user_create::LogisticsBatchInput bb2;
-    bb2.expectedDate = "2026-11-05";
-    bb2.items.push_back(Pair<int, int>(2, 10)); // Total 25 > 20
-    badDelivBatches.push_back(bb2);
+    Vector<Pair<std::string, Vector<Record>>> badDelivBatches;
+    badDelivBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-01", {makeItemRec(2, 15)}));
+    badDelivBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-05", {makeItemRec(2, 10)}));
 
-    OperationResult cMultiInExcess = user_create::createInboundOrderWithDeliveries(
-        &db, "PURCHASING", "BS-0000001", totalInItems, badDelivBatches, "2026-10-28", "Excessive multi-batch"
+    OperationResult cMultiInExcess = user_create::createOrder(
+        &db, true, "PURCHASING", "BS-0000001", totalInItems, badDelivBatches, "2026-10-28", "Excessive multi-batch"
     );
-    std::cout << "createInboundOrderWithDeliveries excess rejection: success=" << cMultiInExcess.success << " (expected false), msg: " << cMultiInExcess.message << std::endl;
+    std::cout << "createOrder excess rejection: success=" << cMultiInExcess.success << " (expected false), msg: " << cMultiInExcess.message << std::endl;
     assert(cMultiInExcess.success == false);
 
     // 6.2b Reject batch allocation under-allocating ordered quantity (e.g. 10 + 5 = 15 < 20) - Rule 4.3 Total Equality
-    Vector<user_create::LogisticsBatchInput> underDelivBatches;
-    user_create::LogisticsBatchInput ub1;
-    ub1.expectedDate = "2026-11-01";
-    ub1.items.push_back(Pair<int, int>(2, 10));
-    underDelivBatches.push_back(ub1);
-    user_create::LogisticsBatchInput ub2;
-    ub2.expectedDate = "2026-11-05";
-    ub2.items.push_back(Pair<int, int>(2, 5)); // Total 15 < 20
-    underDelivBatches.push_back(ub2);
+    Vector<Pair<std::string, Vector<Record>>> underDelivBatches;
+    underDelivBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-01", {makeItemRec(2, 10)}));
+    underDelivBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-05", {makeItemRec(2, 5)}));
 
-    OperationResult cMultiInUnder = user_create::createInboundOrderWithDeliveries(
-        &db, "PURCHASING", "BS-0000001", totalInItems, underDelivBatches, "2026-10-28", "Under-allocated multi-batch"
+    OperationResult cMultiInUnder = user_create::createOrder(
+        &db, true, "PURCHASING", "BS-0000001", totalInItems, underDelivBatches, "2026-10-28", "Under-allocated multi-batch"
     );
-    std::cout << "createInboundOrderWithDeliveries under-allocation rejection: success=" << cMultiInUnder.success << " (expected false), msg: " << cMultiInUnder.message << std::endl;
+    std::cout << "createOrder under-allocation rejection: success=" << cMultiInUnder.success << " (expected false), msg: " << cMultiInUnder.message << std::endl;
     assert(cMultiInUnder.success == false);
 
-    // 6.3 Reject adding delivery batch to confirmed transaction (createDeliveryBatch) - Rule 4.3 Post-Confirmation Lock
-    std::string multiInCode = cMultiIn.message.substr(cMultiIn.message.find("IN-"));
-    auto multiInV = db.getTable("inbound_transaction")->view("inbound_code", Value(multiInCode));
-    assert(!multiInV.empty());
-    int latestInTxnId = std::get<int>((*multiInV.begin()).get("inbound_transaction_id"));
-    Vector<Pair<int, int>> extraDelivItems;
-    extraDelivItems.push_back(Pair<int, int>(2, 1));
-    OperationResult cAddDelivFail = user_create::createDeliveryBatch(&db, latestInTxnId, "2026-11-10", extraDelivItems);
-    std::cout << "createDeliveryBatch after confirmation rejection: success=" << cAddDelivFail.success << " (expected false), msg: " << cAddDelivFail.message << std::endl;
-    assert(cAddDelivFail.success == false);
+    // 6.5 Create Outbound Order with multi-batches
+    Vector<Record> totalOutItems;
+    totalOutItems.push_back(makeItemRec(1, 2)); // Product 1, ordered 2
 
-    // 6.4 Reject delivery batch containing product not in original order
-    Vector<Pair<int, int>> alienDelivItems;
-    alienDelivItems.push_back(Pair<int, int>(3, 1));
-    OperationResult cAlienDeliv = user_create::createDeliveryBatch(&db, latestInTxnId, "2026-11-10", alienDelivItems);
-    std::cout << "createDeliveryBatch check: success=" << cAlienDeliv.success << " (expected false), msg: " << cAlienDeliv.message << std::endl;
-    assert(cAlienDeliv.success == false);
+    Vector<Pair<std::string, Vector<Record>>> shipBatches;
+    shipBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-02", {makeItemRec(1, 1)}));
+    shipBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-04", {makeItemRec(1, 1)}));
 
-    // 6.5 Create Outbound Order with multi-batches (createOutboundOrderWithShipments)
-    Vector<Pair<int, int>> totalOutItems;
-    totalOutItems.push_back(Pair<int, int>(1, 2)); // Product 1, ordered 2
-
-    Vector<user_create::LogisticsBatchInput> shipBatches;
-    user_create::LogisticsBatchInput sb1;
-    sb1.expectedDate = "2026-11-02";
-    sb1.items.push_back(Pair<int, int>(1, 1));
-    shipBatches.push_back(sb1);
-
-    user_create::LogisticsBatchInput sb2;
-    sb2.expectedDate = "2026-11-04";
-    sb2.items.push_back(Pair<int, int>(1, 1));
-    shipBatches.push_back(sb2);
-
-    OperationResult cMultiOut = user_create::createOutboundOrderWithShipments(
-        &db, "SELLING", "IN-0000001", totalOutItems, shipBatches, "2026-10-28", "Multi-batch sale"
+    OperationResult cMultiOut = user_create::createOrder(
+        &db, false, "SELLING", "IN-0000001", totalOutItems, shipBatches, "2026-10-28", "Multi-batch sale"
     );
-    std::cout << "createOutboundOrderWithShipments (1 + 1 = 2): success=" << cMultiOut.success << ", msg: " << cMultiOut.message << std::endl;
+    std::cout << "createOrder multi-batch outbound (1 + 1 = 2): success=" << cMultiOut.success << ", msg: " << cMultiOut.message << std::endl;
     assert(cMultiOut.success == true);
 
     // 6.6 Reject outbound multi-batch with under-allocation (1 < 2) - Rule 4.3 Total Equality
-    Vector<user_create::LogisticsBatchInput> underShipBatches;
-    user_create::LogisticsBatchInput usb1;
-    usb1.expectedDate = "2026-11-02";
-    usb1.items.push_back(Pair<int, int>(1, 1)); // Only 1 unit allocated out of 2 ordered
-    underShipBatches.push_back(usb1);
+    Vector<Pair<std::string, Vector<Record>>> underShipBatches;
+    underShipBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-02", {makeItemRec(1, 1)}));
 
-    OperationResult cMultiOutUnder = user_create::createOutboundOrderWithShipments(
-        &db, "SELLING", "IN-0000001", totalOutItems, underShipBatches, "2026-10-28", "Under-allocated sale"
+    OperationResult cMultiOutUnder = user_create::createOrder(
+        &db, false, "SELLING", "IN-0000001", totalOutItems, underShipBatches, "2026-10-28", "Under-allocated sale"
     );
-    std::cout << "createOutboundOrderWithShipments under-allocation rejection: success=" << cMultiOutUnder.success << " (expected false), msg: " << cMultiOutUnder.message << std::endl;
+    std::cout << "createOrder outbound under-allocation rejection: success=" << cMultiOutUnder.success << " (expected false), msg: " << cMultiOutUnder.message << std::endl;
     assert(cMultiOutUnder.success == false);
-
-    // 6.7 Reject adding shipment batch to confirmed transaction (createShipmentBatch) - Rule 4.3 Post-Confirmation Lock
-    std::string multiOutCode = cMultiOut.message.substr(cMultiOut.message.find("OUT-"));
-    auto multiOutV = db.getTable("outbound_transaction")->view("outbound_code", Value(multiOutCode));
-    assert(!multiOutV.empty());
-    int latestOutTxnId = std::get<int>((*multiOutV.begin()).get("outbound_trainsaction_id"));
-    Vector<Pair<int, int>> extraShipItems;
-    extraShipItems.push_back(Pair<int, int>(1, 1));
-    OperationResult cAddShipFail = user_create::createShipmentBatch(&db, latestOutTxnId, "2026-11-10", extraShipItems);
-    std::cout << "createShipmentBatch after confirmation rejection: success=" << cAddShipFail.success << " (expected false), msg: " << cAddShipFail.message << std::endl;
-    assert(cAddShipFail.success == false);
 
     // ==========================================
     // 7. TEST Physical Unit Lifecycle & State Transitions (Rule 4.4, 5.5)
@@ -392,8 +366,8 @@ int main()
     int availBefore = std::get<int>(pqBefore->get("available_quantity"));
 
     // Receive 5 units of Product 2 into warehouse with status AVAILABLE
-    OperationResult rUnits = user_create::receiveUnitsForDelivery(&db, targetDelId, 2, "AVAILABLE", 5);
-    std::cout << "receiveUnitsForDelivery (5 units): success=" << rUnits.success << ", msg: " << rUnits.message << std::endl;
+    OperationResult rUnits = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, makeReceiveBatch(2, "AVAILABLE", 5));
+    std::cout << "receiveUnitsForDeliveryBatch (5 units): success=" << rUnits.success << ", msg: " << rUnits.message << std::endl;
     assert(rUnits.success == true);
 
     // Verify product_quantity synchronization
@@ -414,17 +388,16 @@ int main()
     std::cout << "delivery_detail.actual_quantity is now: " << actualInDelDet << " (verified)" << std::endl;
 
     // 7.3 Rule 4.4.2 violation: Inbound Receiving with target status 'OUT' must be rejected
-    OperationResult rBadInStatus = user_create::receiveUnitsForDelivery(&db, targetDelId, 2, "OUT", 1);
+    OperationResult rBadInStatus = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, {makeReceiveRec(2, "OUT")});
     std::cout << "Inbound receiving target 'OUT' rejection: success=" << rBadInStatus.success << " (expected false), msg: " << rBadInStatus.message << std::endl;
     assert(rBadInStatus.success == false);
 
     // 7.4 Receiving more than batch received_quantity (12) must be rejected (current 5 + 8 = 13 > 12)
-    OperationResult rExcessReceive = user_create::receiveUnitsForDelivery(&db, targetDelId, 2, "AVAILABLE", 8);
+    OperationResult rExcessReceive = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, makeReceiveBatch(2, "AVAILABLE", 8));
     std::cout << "Delivery receiving excess rejection (5+8 > 12): success=" << rExcessReceive.success << " (expected false), msg: " << rExcessReceive.message << std::endl;
     assert(rExcessReceive.success == false);
 
-    // 7.5 Outbound Dispatching: Dispatch AVAILABLE unit for Shipment (dispatchUnitsForShipment)
-    // Find the latest unit created for Product 2
+    // 7.5 Outbound Dispatching: Dispatch AVAILABLE unit for Shipment
     const Table* unitTbl = db.getTable("unit_inventory");
     std::string unitToDispatch = "";
     for (const auto& u : unitTbl->view()) {
@@ -435,9 +408,9 @@ int main()
     assert(!unitToDispatch.empty());
 
     // Create a 1-unit outbound order for Product 2
-    Vector<Pair<int, int>> p2Out;
-    p2Out.push_back(Pair<int, int>(2, 1));
-    OperationResult cOutP2 = user_create::createOutboundOrder(&db, "SELLING", "IN-0000001", p2Out, "2026-10-28", "2026-11-01", "Dispatch test");
+    Vector<Record> p2Out;
+    p2Out.push_back(makeItemRec(2, 1));
+    OperationResult cOutP2 = user_create::createOrder(&db, false, "SELLING", "IN-0000001", p2Out, makeSingleBatch("2026-11-01", p2Out), "2026-10-28", "Dispatch test");
     assert(cOutP2.success == true);
 
     std::string outP2Code = cOutP2.message.substr(cOutP2.message.find("OUT-"));
@@ -498,9 +471,9 @@ int main()
     assert(rReDispatch.success == false);
 
     // ========================================================
-    // 8. TESTS FOR ADJUSTMENT TRANSACTIONS & DEFAULT CUSTOMER BS-0000000
+    // 8. TESTS FOR ADJUSTMENT TRANSACTIONS (NO CUSTOMER / NULL)
     // ========================================================
-    std::cout << "\n--- 8. ADJUSTMENT TRANSACTIONS & DEFAULT CUSTOMER BS-0000000 ---\n";
+    std::cout << "\n--- 8. ADJUSTMENT TRANSACTIONS (NULL CUSTOMER) ---\n";
 
     // Create a new inventory check to provide valid and unique source_code
     Vector<int> chkProdIds;
@@ -514,14 +487,14 @@ int main()
     int lastChkId1 = std::get<int>((*chkV1.begin()).get("check_id"));
     assert(user_update::updateStatus(&db, "inventory_check", lastChkId1, "COMPLETED").success);
 
-    // 8.1 Inbound Adjustment with empty customer code -> defaults to BS-0000000 (customer_id = 0)
-    Vector<Pair<int, int>> adjInItems;
-    adjInItems.push_back(Pair<int, int>(2, 2)); // Product 2, qty 2
-    OperationResult rAdjIn = user_create::createInboundOrder(&db, "ADJUSTMENT_IN", "", adjInItems, "2026-10-28", "2026-10-28", "Stock adjustment intake", chkCode1);
-    std::cout << "ADJUSTMENT_IN default customer BS-0000000: success=" << rAdjIn.success << ", msg: " << rAdjIn.message << std::endl;
+    // 8.1 Inbound Adjustment with empty customer code -> customer_id is NULL
+    Vector<Record> adjInItems;
+    adjInItems.push_back(makeItemRec(2, 2)); // Product 2, qty 2
+    OperationResult rAdjIn = user_create::createOrder(&db, true, "ADJUSTMENT_IN", "", adjInItems, makeSingleBatch("2026-10-28", adjInItems), "2026-10-28", "Stock adjustment intake", chkCode1);
+    std::cout << "ADJUSTMENT_IN NULL customer: success=" << rAdjIn.success << ", msg: " << rAdjIn.message << std::endl;
     assert(rAdjIn.success == true);
 
-    // Verify inbound_transaction customer_id is NULL/monostate or 0
+    // Verify inbound_transaction customer_id is NULL/monostate
     const Table* inTxnTbl = db.getTable("inbound_transaction");
     std::string inAdjCode = rAdjIn.message.substr(rAdjIn.message.find("IN-"));
     auto inAdjV = inTxnTbl->view("inbound_code", Value(inAdjCode));
@@ -529,9 +502,8 @@ int main()
     int lastInId = std::get<int>((*inAdjV.begin()).get("inbound_transaction_id"));
     const Record* latestInTxn = inTxnTbl->getRecordById(lastInId);
     assert(latestInTxn != nullptr);
-    assert(std::holds_alternative<std::monostate>(latestInTxn->get("customer_id")) ||
-           (std::holds_alternative<int>(latestInTxn->get("customer_id")) && std::get<int>(latestInTxn->get("customer_id")) == 0));
-    std::cout << "Inbound transaction linked customer_id is NULL / 0 (verified)" << std::endl;
+    assert(std::holds_alternative<std::monostate>(latestInTxn->get("customer_id")));
+    std::cout << "Inbound transaction linked customer_id is NULL (verified)" << std::endl;
 
     // Create another check for outbound adjustment
     OperationResult chkRes2 = user_create::createInventoryCheck(&db, "UNIT", "2026-10-28", chkProdIds, "Stocktake for adj out");
@@ -542,11 +514,11 @@ int main()
     int lastChkId2 = std::get<int>((*chkV2.begin()).get("check_id"));
     assert(user_update::updateStatus(&db, "inventory_check", lastChkId2, "COMPLETED").success);
 
-    // 8.2 Outbound Adjustment with empty customer code -> defaults to BS-0000000 (customer_id = 0)
-    Vector<Pair<int, int>> adjOutItems;
-    adjOutItems.push_back(Pair<int, int>(2, 1));
-    OperationResult rAdjOut = user_create::createOutboundOrder(&db, "ADJUSTMENT_OUT", "", adjOutItems, "2026-10-28", "2026-10-28", "Stock adjustment reduction", chkCode2);
-    std::cout << "ADJUSTMENT_OUT default customer BS-0000000: success=" << rAdjOut.success << ", msg: " << rAdjOut.message << std::endl;
+    // 8.2 Outbound Adjustment with empty customer code -> customer_id is NULL
+    Vector<Record> adjOutItems;
+    adjOutItems.push_back(makeItemRec(2, 1));
+    OperationResult rAdjOut = user_create::createOrder(&db, false, "ADJUSTMENT_OUT", "", adjOutItems, makeSingleBatch("2026-10-28", adjOutItems), "2026-10-28", "Stock adjustment reduction", chkCode2);
+    std::cout << "ADJUSTMENT_OUT NULL customer: success=" << rAdjOut.success << ", msg: " << rAdjOut.message << std::endl;
     assert(rAdjOut.success == true);
 
     const Table* outTxnTbl = db.getTable("outbound_transaction");
@@ -556,32 +528,31 @@ int main()
     int lastOutId = std::get<int>((*outAdjV.begin()).get("outbound_trainsaction_id"));
     const Record* latestOutTxn = outTxnTbl->getRecordById(lastOutId);
     assert(latestOutTxn != nullptr);
-    assert(std::holds_alternative<std::monostate>(latestOutTxn->get("customer_id")) ||
-           (std::holds_alternative<int>(latestOutTxn->get("customer_id")) && std::get<int>(latestOutTxn->get("customer_id")) == 0));
-    std::cout << "Outbound transaction linked customer_id is NULL / 0 (verified)" << std::endl;
+    assert(std::holds_alternative<std::monostate>(latestOutTxn->get("customer_id")));
+    std::cout << "Outbound transaction linked customer_id is NULL (verified)" << std::endl;
 
     // 8.3 Inbound Adjustment unit receiving: reject target status OUT
     auto delAdjV = db.getTable("delivery")->view("inbound_transaction_id", Value(lastInId));
     assert(!delAdjV.empty());
     int adjDelId = std::get<int>((*delAdjV.begin()).get("delivery_id"));
-    OperationResult rAdjBadTarget = user_create::receiveUnitsForDelivery(&db, adjDelId, 2, "OUT", 1);
+    OperationResult rAdjBadTarget = user_create::receiveUnitsForDeliveryBatch(&db, adjDelId, {makeReceiveRec(2, "OUT")});
     std::cout << "ADJUSTMENT_IN reject target status 'OUT': success=" << rAdjBadTarget.success << " (expected false), msg: " << rAdjBadTarget.message << std::endl;
     assert(rAdjBadTarget.success == false);
 
     // 8.4 Inbound Adjustment unit receiving: new unit -> AVAILABLE
     int prevAvail = std::get<int>(pqTbl->getRecordById(2)->get("available_quantity"));
-    OperationResult rAdjGood = user_create::receiveUnitsForDelivery(&db, adjDelId, 2, "AVAILABLE", 1);
+    OperationResult rAdjGood = user_create::receiveUnitsForDeliveryBatch(&db, adjDelId, {makeReceiveRec(2, "AVAILABLE")});
     std::cout << "ADJUSTMENT_IN receive new unit into AVAILABLE: success=" << rAdjGood.success << ", msg: " << rAdjGood.message << std::endl;
     assert(rAdjGood.success == true);
     assert(std::get<int>(pqTbl->getRecordById(2)->get("available_quantity")) == prevAvail + 1);
 
-    // 8.5 Protected System Default Customer BS-0000000 from deletion & contact update
+    // 8.5 Non-existent customer ID (0) rejected from deletion & contact update
     OperationResult rDelSysCust = user_delete::deleteCustomer(&db, 0);
-    std::cout << "Protected deleteCustomer(0): success=" << rDelSysCust.success << " (expected false), msg: " << rDelSysCust.message << std::endl;
+    std::cout << "Non-existent deleteCustomer(0): success=" << rDelSysCust.success << " (expected false), msg: " << rDelSysCust.message << std::endl;
     assert(rDelSysCust.success == false);
 
     OperationResult rUpSysCust = user_update::updateCustomerContact(&db, 0, "Hacker Name", "0123456789", "test@test.com");
-    std::cout << "Protected updateCustomerContact(0): success=" << rUpSysCust.success << " (expected false), msg: " << rUpSysCust.message << std::endl;
+    std::cout << "Non-existent updateCustomerContact(0): success=" << rUpSysCust.success << " (expected false), msg: " << rUpSysCust.message << std::endl;
     assert(rUpSysCust.success == false);
 
     std::cout << "\n>>> ALL ENHANCED CRUD TESTS PASSED SUCCESSFULLY! <<<" << std::endl;

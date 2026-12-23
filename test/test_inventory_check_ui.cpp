@@ -81,6 +81,30 @@ Record makeAdjMovRec(int productId, const std::string& fromStatus, const std::st
     return r;
 }
 
+Record makeOrderItemRec(int productId, int quantity) {
+    Record r;
+    r.set("product_id", productId);
+    r.set("quantity", quantity);
+    return r;
+}
+
+Record makeReceiveRec(int productId, const std::string& targetStatus, const std::string& serial = "") {
+    Record r;
+    r.set("product_id", productId);
+    r.set("target_status", targetStatus);
+    r.set("serial", serial);
+    return r;
+}
+
+Record makeAdjItemRec(int productId, const std::string& fromStatus, const std::string& toStatus, int quantity) {
+    Record r;
+    r.set("product_id", productId);
+    r.set("from_status", fromStatus);
+    r.set("to_status", toStatus);
+    r.set("quantity", quantity);
+    return r;
+}
+
 class AutoModalDismisser : public QObject {
 public:
     explicit AutoModalDismisser(QObject* parent = nullptr) : QObject(parent) {}
@@ -541,10 +565,11 @@ int main(int argc, char* argv[]) {
     OperationResult overlapRes = user_create::createInventoryCheck(&db, "UNIT", "2026-11-18", overlapPids, "Overlap Test");
     assert(!overlapRes.success);
 
-    Vector<Pair<int, int>> freezeOrderItems;
-    freezeOrderItems.push_back(Pair<int, int>(samplePid, 1));
-    OperationResult freezeOrdRes = user_create::createInboundOrder(
-        &db, "PURCHASING", sampleCustCode, freezeOrderItems, "2026-11-18", "2026-11-18", "Freeze test order");
+    Vector<Record> freezeOrderItems = {makeOrderItemRec(samplePid, 1)};
+    OperationResult freezeOrdRes = user_create::createOrder(
+        &db, true, "PURCHASING", sampleCustCode, freezeOrderItems,
+        {Pair<std::string, Vector<Record>>("2026-11-18", freezeOrderItems)},
+        "2026-11-18", "Freeze test order");
     assert(freezeOrdRes.success);
     std::string freezeInCode = freezeOrdRes.message.substr(freezeOrdRes.message.find("IN-"));
     int freezeDelId = 0;
@@ -558,8 +583,8 @@ int main(int argc, char* argv[]) {
     }
     assert(freezeDelId > 0);
 
-    Vector<user_create::BatchReceiveUnitEntry> freezeRecvEntries;
-    freezeRecvEntries.push_back({samplePid, "AVAILABLE", ""});
+    Vector<Record> freezeRecvEntries;
+    freezeRecvEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", ""));
     OperationResult frozenRecvRes = user_create::receiveUnitsForDeliveryBatch(&db, freezeDelId, freezeRecvEntries);
     assert(!frozenRecvRes.success);
 
@@ -621,9 +646,9 @@ int main(int argc, char* argv[]) {
     int availBeforeFail = std::get<int>(pqRecBefore->get("available_quantity"));
     int warrBeforeFail = std::get<int>(pqRecBefore->get("warranty_quantity"));
 
-    Vector<user_create::BatchReceiveUnitEntry> badAdjEntries;
-    badAdjEntries.push_back({samplePid, "AVAILABLE", ""});
-    badAdjEntries.push_back({samplePid, "AVAILABLE", liveSerial}); // duplicate/active conflict!
+    Vector<Record> badAdjEntries;
+    badAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", ""));
+    badAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", liveSerial)); // duplicate/active conflict!
     OperationResult rollbackRes = user_create::createAndReceiveAdjustmentInbound(
         &db, chkCode, "2026-11-18", badAdjEntries, "Atomic rollback test");
     assert(!rollbackRes.success);
@@ -631,9 +656,9 @@ int main(int argc, char* argv[]) {
     assert(inTxnTbl->getRowCount() == inCountBeforeFail);
     assert(std::get<int>(pqTbl->getRecordById(samplePid)->get("available_quantity")) == availBeforeFail);
 
-    Vector<user_create::BatchReceiveUnitEntry> goodAdjEntries;
-    goodAdjEntries.push_back({samplePid, "AVAILABLE", ""});
-    goodAdjEntries.push_back({samplePid, "WARRANTY", ""});
+    Vector<Record> goodAdjEntries;
+    goodAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", ""));
+    goodAdjEntries.push_back(makeReceiveRec(samplePid, "WARRANTY", ""));
     OperationResult atomicOkRes = user_create::createAndReceiveAdjustmentInbound(
         &db, chkCode, "2026-11-18", goodAdjEntries, "Atomic unrecorded surplus test");
     assert(atomicOkRes.success);
@@ -941,7 +966,6 @@ int main(int argc, char* argv[]) {
                 ? std::get<int>(c.get("customer_id")) : 0;
             if (cid <= 0 || !c.has("customer_code") || !std::holds_alternative<std::string>(c.get("customer_code"))) continue;
             std::string code = std::get<std::string>(c.get("customer_code"));
-            if (code == "BS-0000000") continue;
             if (code.rfind("BS-", 0) == 0 && bsCustCode == sampleCustCode) bsCustCode = code;
             if (code.rfind("IN-", 0) == 0 && inCustCode == sampleCustCode) inCustCode = code;
         }
@@ -964,8 +988,10 @@ int main(int argc, char* argv[]) {
 
         auto createInDel = [&](const std::string& type, const std::string& cust, int pid, int qty,
                                const std::string& note, std::string& outOrdCode, std::string& outDelCode) -> int {
-            OperationResult r = user_create::createInboundOrder(
-                &db, type, cust, {Pair<int, int>(pid, qty)}, "2026-11-20", "2026-11-20", note);
+            Vector<Record> items = {makeOrderItemRec(pid, qty)};
+            OperationResult r = user_create::createOrder(
+                &db, true, type, cust, items,
+                {Pair<std::string, Vector<Record>>("2026-11-20", items)}, "2026-11-20", note);
             assert(r.success);
             size_t pos = r.message.find("IN-");
             assert(pos != std::string::npos);
@@ -982,8 +1008,10 @@ int main(int argc, char* argv[]) {
 
         auto createOutShip = [&](const std::string& type, const std::string& cust, int pid, int qty,
                                  const std::string& note, std::string& outOrdCode, std::string& outShipCode) -> int {
-            OperationResult r = user_create::createOutboundOrder(
-                &db, type, cust, {Pair<int, int>(pid, qty)}, "2026-11-20", "2026-11-20", note);
+            Vector<Record> items = {makeOrderItemRec(pid, qty)};
+            OperationResult r = user_create::createOrder(
+                &db, false, type, cust, items,
+                {Pair<std::string, Vector<Record>>("2026-11-20", items)}, "2026-11-20", note);
             assert(r.success);
             size_t pos = r.message.find("OUT-");
             assert(pos != std::string::npos);
@@ -1007,7 +1035,7 @@ int main(int argc, char* argv[]) {
             std::string ordCode, delCode;
             int delId = createInDel(type, cust, pid, 1, note, ordCode, delCode);
             OperationResult r = user_create::receiveUnitsForDeliveryBatch(
-                &db, delId, {{pid, status, sn}});
+                &db, delId, {makeReceiveRec(pid, status, sn)});
             assert(r.success);
         };
 
@@ -1093,7 +1121,7 @@ int main(int argc, char* argv[]) {
         std::string delLogOrdCode, delLogCode;
         int delLogId = createInDel("PURCHASING", bsCustCode, pidA, 1, "Test13 LogA", delLogOrdCode, delLogCode);
         std::string snLogA = user_create::generateUniqueSerial(&db);
-        assert(user_create::receiveUnitsForDeliveryBatch(&db, delLogId, {{pidA, "AVAILABLE", snLogA}}).success);
+        assert(user_create::receiveUnitsForDeliveryBatch(&db, delLogId, {makeReceiveRec(pidA, "AVAILABLE", snLogA)}).success);
         {
             const Record* dr = delTbl->getRecordById(delLogId);
             assert(dr && std::get<std::string>(dr->get("status")) != "COMPLETED");
@@ -1117,7 +1145,7 @@ int main(int argc, char* argv[]) {
         int shipFrozenWrc = createOutShip("WARRANTY_REPLACEMENT_TO_CUSTOMER", inCustCode, pidA, 1, "Freeze WRC", o1, c1);
 
         OperationResult preMovRes = user_create::createAdjustmentMovement(
-            &db, "", "DAMAGED", "2026-11-20", {{pidA, "AVAILABLE", "SCRAPPED", 1}}, "Pre-created frozen mov");
+            &db, "", "DAMAGED", "2026-11-20", {makeAdjItemRec(pidA, "AVAILABLE", "SCRAPPED", 1)}, "Pre-created frozen mov");
         assert(preMovRes.success);
         int movFrozenId = getLatestId(adjMovTbl, "adjust_id");
         assert(movFrozenId > 0);
@@ -1143,9 +1171,9 @@ int main(int argc, char* argv[]) {
 
         auto assertPidAFrozen = [&]() {
             assert(!user_create::createInventoryCheck(&db, "UNIT", "2026-11-20", {pidA}, "Overlap 13").success);
-            assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenPur, {{pidA, "AVAILABLE", ""}}).success);
-            assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenCrt, {{pidA, "AVAILABLE", snOutA}}).success);
-            assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenWck, {{pidA, "WARRANTY", snOutA}}).success);
+            assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenPur, {makeReceiveRec(pidA, "AVAILABLE", "")}).success);
+            assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenCrt, {makeReceiveRec(pidA, "AVAILABLE", snOutA)}).success);
+            assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenWck, {makeReceiveRec(pidA, "WARRANTY", snOutA)}).success);
             assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenSel, {makeDispatchRec(pidA, snMatchA)}).success);
             assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenWrt, {makeDispatchRec(pidA, snWarrA)}).success);
             assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenWrc, {makeDispatchRec(pidA, snMatchA)}).success);
@@ -1255,7 +1283,7 @@ int main(int argc, char* argv[]) {
         }
         {
             int inTxCountBefore = inTxnTbl->getRowCount();
-            OperationResult rFailOut = user_create::createAndReceiveAdjustmentInbound(&db, chk13Code, "2026-11-20", {{pidA, "WARRANTY", snOutA}}, "Should fail 13b-1");
+            OperationResult rFailOut = user_create::createAndReceiveAdjustmentInbound(&db, chk13Code, "2026-11-20", {makeReceiveRec(pidA, "WARRANTY", snOutA)}, "Should fail 13b-1");
             assert(!rFailOut.success);
             assert(rFailOut.message.find("Khả dụng") != std::string::npos);
             assert(rFailOut.message.find("Đã xuất") != std::string::npos);
@@ -1264,7 +1292,7 @@ int main(int argc, char* argv[]) {
             assert(rFailOut.message.find("'NULL'") == std::string::npos);
             assert(rFailOut.message.find("'AVAILABLE'") == std::string::npos);
             assert(rFailOut.message.find("(ADJ)") == std::string::npos);
-            assert(!user_create::createAndReceiveAdjustmentInbound(&db, chk13Code, "2026-11-20", {{pidA, "AVAILABLE", snNewSurplusA}}, "Should fail 13b-2").success);
+            assert(!user_create::createAndReceiveAdjustmentInbound(&db, chk13Code, "2026-11-20", {makeReceiveRec(pidA, "AVAILABLE", snNewSurplusA)}, "Should fail 13b-2").success);
             assert(inTxnTbl->getRowCount() == inTxCountBefore);
         }
 
@@ -1315,17 +1343,18 @@ int main(int argc, char* argv[]) {
         }
         {
             int inTxCountBefore = inTxnTbl->getRowCount();
-            assert(!user_create::createAndReceiveAdjustmentInbound(&db, chk13Code, "2026-11-20", {{pidA, "WARRANTY", snOutA}}, "Reject exact re-import OutA").success);
-            assert(!user_create::createAndReceiveAdjustmentInbound(&db, chk13Code, "2026-11-20", {{pidA, "AVAILABLE", snNewSurplusA}}, "Reject exact re-import NewSurplusA").success);
+            assert(!user_create::createAndReceiveAdjustmentInbound(&db, chk13Code, "2026-11-20", {makeReceiveRec(pidA, "WARRANTY", snOutA)}, "Reject exact re-import OutA").success);
+            assert(!user_create::createAndReceiveAdjustmentInbound(&db, chk13Code, "2026-11-20", {makeReceiveRec(pidA, "AVAILABLE", snNewSurplusA)}, "Reject exact re-import NewSurplusA").success);
             assert(inTxnTbl->getRowCount() == inTxCountBefore);
         }
 
         // Verify UnitEntryDialog also rejects duplicate existing serial & wrong product serial cleanly
         {
-            OperationResult crtOrdRes = user_create::createInboundOrder(
-                &db, "CUSTOMER_RETURN", inCustCode,
-                {Pair<int, int>(pidA, 2), Pair<int, int>(pidB, 1)},
-                "2026-11-20", "2026-11-20", "13b UnitEntry reject");
+            Vector<Record> crtItems = {makeOrderItemRec(pidA, 2), makeOrderItemRec(pidB, 1)};
+            OperationResult crtOrdRes = user_create::createOrder(
+                &db, true, "CUSTOMER_RETURN", inCustCode, crtItems,
+                {Pair<std::string, Vector<Record>>("2026-11-20", crtItems)},
+                "2026-11-20", "13b UnitEntry reject");
             assert(crtOrdRes.success);
             size_t pos = crtOrdRes.message.find("IN-");
             assert(pos != std::string::npos);
@@ -1357,7 +1386,7 @@ int main(int argc, char* argv[]) {
         exportSerial("SELLING", pidA, snNewSurplusA, "13b final export NewSurplusA");
         assert(user_create::createAndReceiveAdjustmentInbound(
             &db, chk13Code, "2026-11-20",
-            {{pidA, "WARRANTY", snOutA}, {pidA, "AVAILABLE", snNewSurplusA}},
+            {makeReceiveRec(pidA, "WARRANTY", snOutA), makeReceiveRec(pidA, "AVAILABLE", snNewSurplusA)},
             "Bucket 1 final adjustment").success);
         {
             InventoryCheckReconciliationDialog recon4(&db, chk13Id);
@@ -1549,7 +1578,7 @@ int main(int argc, char* argv[]) {
         importSerial("PURCHASING", pidB, "AVAILABLE", snAdjSave, "13d adj save unit");
 
         assert(user_create::createAdjustmentMovement(
-            &db, "", "DAMAGED", "2026-11-20", {{pidB, "AVAILABLE", "SCRAPPED", 2}}, "Test 13d Save & Finalize").success);
+            &db, "", "DAMAGED", "2026-11-20", {makeAdjItemRec(pidB, "AVAILABLE", "SCRAPPED", 2)}, "Test 13d Save & Finalize").success);
         int mov1Id = getLatestId(adjMovTbl, "adjust_id");
         assert(mov1Id > 0);
         {
@@ -1599,7 +1628,7 @@ int main(int argc, char* argv[]) {
         assert(readFileBytes("data/unit/status_history.csv") == histCsvBefore);
 
         assert(user_create::createAdjustmentMovement(
-            &db, "", "OTHER", "2026-11-20", {{pidB, "AVAILABLE", "WARRANTY", 1}}, "Test 13d Cancel").success);
+            &db, "", "OTHER", "2026-11-20", {makeAdjItemRec(pidB, "AVAILABLE", "WARRANTY", 1)}, "Test 13d Cancel").success);
         int mov2Id = getLatestId(adjMovTbl, "adjust_id");
         assert(mov2Id > 0);
         {
@@ -1676,7 +1705,6 @@ int main(int argc, char* argv[]) {
                 ? std::get<int>(c.get("customer_id")) : 0;
             if (cid <= 0 || !c.has("customer_code") || !std::holds_alternative<std::string>(c.get("customer_code"))) continue;
             std::string code = std::get<std::string>(c.get("customer_code"));
-            if (code == "BS-0000000") continue;
             if (code.rfind("BS-", 0) == 0 && bsCustCode.empty()) bsCustCode = code;
             if (code.rfind("IN-", 0) == 0 && inCustCode.empty()) inCustCode = code;
         }
@@ -1699,19 +1727,13 @@ int main(int argc, char* argv[]) {
         assert(outTxnTbl && shipTbl && adjMovTbl);
 
         // 14a. Strict Option A: Inbound order with 2 delivery batches (D01, D02)
-        Vector<Pair<int, int>> inPlan;
-        inPlan.push_back(Pair<int, int>(actPid, 4));
-        Vector<user_create::LogisticsBatchInput> inBatches;
-        user_create::LogisticsBatchInput b1, b2;
-        b1.expectedDate = "2026-11-22";
-        b1.items.push_back(Pair<int, int>(actPid, 2));
-        b2.expectedDate = "2026-11-25";
-        b2.items.push_back(Pair<int, int>(actPid, 2));
-        inBatches.push_back(b1);
-        inBatches.push_back(b2);
+        Vector<Record> inPlan = {makeOrderItemRec(actPid, 4)};
+        Vector<Pair<std::string, Vector<Record>>> inBatches;
+        inBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-22", {makeOrderItemRec(actPid, 2)}));
+        inBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-25", {makeOrderItemRec(actPid, 2)}));
 
-        OperationResult rIn14 = user_create::createInboundOrderWithDeliveries(
-            &db, "PURCHASING", bsCustCode, inPlan, inBatches, "2026-11-20", "14a init note");
+        OperationResult rIn14 = user_create::createOrder(
+            &db, true, "PURCHASING", bsCustCode, inPlan, inBatches, "2026-11-20", "14a init note");
         assert(rIn14.success);
         size_t inPos = rIn14.message.find("IN-");
         assert(inPos != std::string::npos);
@@ -1840,16 +1862,13 @@ int main(int argc, char* argv[]) {
 
         // 14b. Outbound parent CANCELLED cascades to all child shipments & UI disables note edit
         {
-            Vector<Pair<int, int>> outPlan;
-            outPlan.push_back(Pair<int, int>(actPid, 2));
-            Vector<user_create::LogisticsBatchInput> outBatches;
-            user_create::LogisticsBatchInput s1, s2;
-            s1.expectedDate = "2026-11-22"; s1.items.push_back(Pair<int, int>(actPid, 1));
-            s2.expectedDate = "2026-11-23"; s2.items.push_back(Pair<int, int>(actPid, 1));
-            outBatches.push_back(s1); outBatches.push_back(s2);
+            Vector<Record> outPlan = {makeOrderItemRec(actPid, 2)};
+            Vector<Pair<std::string, Vector<Record>>> outBatches;
+            outBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-22", {makeOrderItemRec(actPid, 1)}));
+            outBatches.push_back(Pair<std::string, Vector<Record>>("2026-11-23", {makeOrderItemRec(actPid, 1)}));
 
-            OperationResult rOut14 = user_create::createOutboundOrderWithShipments(
-                &db, "SELLING", inCustCode, outPlan, outBatches, "2026-11-20", "14b out");
+            OperationResult rOut14 = user_create::createOrder(
+                &db, false, "SELLING", inCustCode, outPlan, outBatches, "2026-11-20", "14b out");
             assert(rOut14.success);
             size_t outPos = rOut14.message.find("OUT-");
             assert(outPos != std::string::npos);
@@ -1954,7 +1973,7 @@ int main(int argc, char* argv[]) {
         // 14d. AdjustmentMovementDetailDialog editNoteBtn, dynamic statusCombo & CompletionConfirmationDialog
         {
             OperationResult rMov14 = user_create::createAdjustmentMovement(
-                &db, "", "OTHER", "2026-11-21", {{actPid, "AVAILABLE", "WARRANTY", 1}}, "14d init");
+                &db, "", "OTHER", "2026-11-21", {makeAdjItemRec(actPid, "AVAILABLE", "WARRANTY", 1)}, "14d init");
             assert(rMov14.success);
             int mov14Id = rMov14.affectedCount;
 

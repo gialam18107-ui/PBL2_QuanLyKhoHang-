@@ -243,11 +243,6 @@ void CustomerDialog::onKindChanged(int index)
     phoneFieldLabel->setText(isBus ? "Số điện thoại:" : "Số điện thoại (*):");
     emailFieldLabel->setText("Email:");
 
-    if (isEditMode && customerId == 0) {
-        QMessageBox::critical(this, "Không thể cập nhật", "Không thể sửa thông tin của khách hàng hệ thống mặc định (BS-0000000).");
-        return;
-    }
-
     if (!isEditMode) {
         updatePreviewCode();
     }
@@ -320,18 +315,6 @@ void CustomerDialog::loadExistingCustomer()
             }
         }
     }
-
-    if (customerId == 0) {
-        nameEdit->setReadOnly(true);
-        if (taxCodeEdit) taxCodeEdit->setReadOnly(true);
-        if (addressEdit) addressEdit->setReadOnly(true);
-        phoneEdit->setReadOnly(true);
-        emailEdit->setReadOnly(true);
-        if (saveBtn) {
-            saveBtn->setEnabled(false);
-            saveBtn->setToolTip("Khách hàng hệ thống mặc định (BS-0000000) được bảo vệ, không thể sửa đổi.");
-        }
-    }
 }
 
 void CustomerDialog::onSaveClicked()
@@ -366,11 +349,6 @@ void CustomerDialog::onSaveClicked()
             phoneEdit->setFocus();
             return;
         }
-    }
-
-    if (isEditMode && customerId == 0) {
-        QMessageBox::critical(this, "Không thể cập nhật", "Không thể sửa thông tin của khách hàng hệ thống mặc định (BS-0000000).");
-        return;
     }
 
     if (!isEditMode) {

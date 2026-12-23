@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstdio>
 #include <random>
-#include <sstream>
 
 namespace user_create
 {
@@ -19,6 +18,7 @@ namespace user_create
     using user_internal::formatSeqCode;
     using user_internal::extractMaxSequence;
     using user_internal::allocateCode;
+    using user_internal::findFirstValue;
     using user_internal::findIdByUniqueCol;
     using user_internal::getProductCodeLabel;
     using user_internal::isInternalUnitStatus;
@@ -27,6 +27,7 @@ namespace user_create
     using user_internal::readProductStock;
     using user_internal::checkStockFreeze;
     using user_internal::validateCheckProductScope;
+    using user_internal::validateInboundTargetStatus;
     using user_internal::logStatusHistory;
     using user_internal::createAdjustmentOrderSkeleton;
 
@@ -37,13 +38,25 @@ namespace user_create
             return !table || !table->contains(colName, Value(val));
         }
 
-        int findCustomerIdByCode(const Table* custTable, const std::string& customerCode)
+        // Zero-allocation O(L) check for <BRAND>-<CAT>-<4DIGITS>-<4DIGITS>
+        bool isValidProductCodeFormat(const std::string& code)
         {
-            if (!custTable || customerCode.empty()) return -1;
-            for (const auto& r : custTable->view("customer_code", Value(customerCode))) {
-                return getInt(r, "customer_id", -1);
+            if (code.length() < 13) return false;
+            size_t p1 = code.find('-');
+            if (p1 == std::string::npos || p1 == 0) return false;
+            size_t p2 = code.find('-', p1 + 1);
+            if (p2 == std::string::npos || p2 == p1 + 1) return false;
+            size_t p3 = code.find('-', p2 + 1);
+            if (p3 == std::string::npos || p3 - p2 - 1 != 4) return false;
+            if (code.find('-', p3 + 1) != std::string::npos || code.size() - p3 - 1 != 4) return false;
+
+            for (size_t i = p2 + 1; i < p3; ++i) {
+                if (!std::isdigit(static_cast<unsigned char>(code[i]))) return false;
             }
-            return -1;
+            for (size_t i = p3 + 1; i < code.size(); ++i) {
+                if (!std::isdigit(static_cast<unsigned char>(code[i]))) return false;
+            }
+            return true;
         }
 
         OperationResult insertCustomerBase(
@@ -142,367 +155,289 @@ namespace user_create
             };
         }
 
-        OperationResult createOrderWithBatchesInternal(
-            Database* db,
-            bool isInbound,
-            const std::string& orderType,
-            const std::string& customerCode,
-            const Vector<Pair<int, int>>& totalOrderedItems,
-            const Vector<LogisticsBatchInput>& batches,
-            const std::string& orderDate,
-            const std::string& note,
-            const std::string& sourceCode,
-            bool singleBatchMode
-        ) {
-            if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
-            if (!isInbound && (orderType == "RETURN_TO_SUPPLIER" || orderType == "RTS")) {
-                return OperationResult{false, "Loại xuất trả nhà cung cấp không còn được hỗ trợ trong hệ thống.", 0};
+    } // anonymous namespace
+
+    OperationResult createOrder(
+        Database* db,
+        bool isInbound,
+        const std::string& orderType,
+        const std::string& customerCode,
+        const Vector<Record>& totalOrderedItems,
+        const Vector<Pair<std::string, Vector<Record>>>& batches,
+        const std::string& orderDate,
+        const std::string& note,
+        const std::string& sourceCode
+    ) {
+        if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
+        if (!isInbound && (orderType == "RETURN_TO_SUPPLIER" || orderType == "RTS")) {
+            return OperationResult{false, "Loại xuất trả nhà cung cấp không còn được hỗ trợ trong hệ thống.", 0};
+        }
+
+        const OrderSpec spec = makeOrderSpec(isInbound);
+        const bool isAdj = (orderType == spec.adjTypeName || orderType == "ADJ");
+        const bool singleBatchMode = (batches.size() == 1);
+
+        if (isAdj) {
+            if (!customerCode.empty()) {
+                return OperationResult{false, spec.adjHasCustomerMsg, 0};
             }
-
-            const OrderSpec spec = makeOrderSpec(isInbound);
-            const bool isAdj = (orderType == spec.adjTypeName || orderType == "ADJ");
-
-            if (isAdj) {
-                if (!customerCode.empty()) {
-                    return OperationResult{false, spec.adjHasCustomerMsg, 0};
-                }
-                if (sourceCode.empty()) {
-                    return OperationResult{false, spec.adjNoSourceMsg, 0};
-                }
-                Vector<int> orderedPids;
-                orderedPids.reserve(totalOrderedItems.size());
-                for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
-                    orderedPids.push_back(totalOrderedItems[i].first);
-                }
-                OperationResult scopeRes = validateCheckProductScope(db, sourceCode, orderedPids);
-                if (!scopeRes) return scopeRes;
-            } else if (customerCode.empty()) {
-                return OperationResult{false, spec.partnerMissingMsg, 0};
+            if (sourceCode.empty()) {
+                return OperationResult{false, spec.adjNoSourceMsg, 0};
             }
-
-            if (totalOrderedItems.empty()) return OperationResult{false, spec.emptyItemsMsg, 0};
-            if (batches.empty()) return OperationResult{false, spec.emptyBatchesMsg, 0};
-            if (orderDate.empty()) return OperationResult{false, "Ngày đặt hàng không được để trống.", 0};
-
-            const Table* custTable = db->getTable("customer");
-            if (!custTable) return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
-
-            Value customerIdVal = Value{};
-            if (!isAdj) {
-                int customerId = findCustomerIdByCode(custTable, customerCode);
-                if (customerId < 0) {
-                    return OperationResult{false, std::string(spec.partnerNotFoundPrefix) + customerCode + "'.", 0};
-                }
-                customerIdVal = Value(customerId);
-            }
-
-            const Table* prodTable = db->getTable("product");
-            if (!prodTable) return OperationResult{false, "Dữ liệu sản phẩm không khả dụng.", 0};
-
-            HashMap<int, int> orderedMap;
+            Vector<int> orderedPids;
+            orderedPids.reserve(totalOrderedItems.size());
             for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
-                int pid = totalOrderedItems[i].first;
-                int qty = totalOrderedItems[i].second;
+                orderedPids.push_back(getInt(totalOrderedItems[i], "product_id", 0));
+            }
+            OperationResult scopeRes = validateCheckProductScope(db, sourceCode, orderedPids);
+            if (!scopeRes) return scopeRes;
+        } else if (customerCode.empty()) {
+            return OperationResult{false, spec.partnerMissingMsg, 0};
+        }
+
+        if (totalOrderedItems.empty()) return OperationResult{false, spec.emptyItemsMsg, 0};
+        if (batches.empty()) return OperationResult{false, spec.emptyBatchesMsg, 0};
+        if (orderDate.empty()) return OperationResult{false, "Ngày đặt hàng không được để trống.", 0};
+
+        const Table* custTable = db->getTable("customer");
+        if (!custTable) return OperationResult{false, "Dữ liệu khách hàng không khả dụng.", 0};
+
+        Value customerIdVal = Value{};
+        if (!isAdj) {
+            Value foundCid = findFirstValue(custTable, "customer_code", Value(customerCode), "customer_id");
+            int customerId = (!isNull(foundCid) && std::holds_alternative<int>(foundCid)) ? std::get<int>(foundCid) : -1;
+            if (customerId < 0) {
+                return OperationResult{false, std::string(spec.partnerNotFoundPrefix) + customerCode + "'.", 0};
+            }
+            customerIdVal = Value(customerId);
+        }
+
+        const Table* prodTable = db->getTable("product");
+        if (!prodTable) return OperationResult{false, "Dữ liệu sản phẩm không khả dụng.", 0};
+
+        HashMap<int, int> orderedMap;
+        for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
+            int pid = getInt(totalOrderedItems[i], "product_id", 0);
+            int qty = getInt(totalOrderedItems[i], "quantity", 0);
+            if (qty <= 0) {
+                return OperationResult{
+                    false,
+                    std::string("Số lượng ") + spec.batchAction + " của sản phẩm [" +
+                        getProductCodeLabel(db, pid) + "] phải lớn hơn 0.",
+                    0
+                };
+            }
+            const Record* pRec = prodTable->getRecordById(pid);
+            if (!pRec) return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
+            if (!isAdj && !getBool(pRec, "is_sold", true)) {
+                return OperationResult{
+                    false,
+                    "Sản phẩm [" + getProductCodeLabel(db, pid) + "]" +
+                        (singleBatchMode ? spec.disallowedSoldMsg : " đã ngừng kinh doanh."),
+                    0
+                };
+            }
+            orderedMap[pid] = qty;
+        }
+
+        // Validate batches and enforce strict equality sum(batch.qty) == ordered_qty
+        HashMap<int, int> totalAllocated;
+        for (size_t b = 0; b < batches.size(); ++b) {
+            const std::string& expectedDate = batches[b].first;
+            const Vector<Record>& batchItems = batches[b].second;
+            if (expectedDate.empty() || expectedDate < orderDate) {
+                return OperationResult{
+                    false,
+                    std::string("Ngày dự kiến ") + spec.batchNoun + " " + std::to_string(b + 1) +
+                        " (" + expectedDate + ") không được sớm hơn ngày đặt (" + orderDate + ").",
+                    0
+                };
+            }
+            if (batchItems.empty()) {
+                return OperationResult{
+                    false,
+                    std::string(isInbound ? "Đợt giao " : "Đợt xuất ") + std::to_string(b + 1) + " không có mặt hàng nào.",
+                    0
+                };
+            }
+            for (size_t i = 0; i < batchItems.size(); ++i) {
+                int pid = getInt(batchItems[i], "product_id", 0);
+                int qty = getInt(batchItems[i], "quantity", 0);
                 if (qty <= 0) {
                     return OperationResult{
                         false,
-                        std::string("Số lượng ") + spec.batchAction + " của sản phẩm [" +
+                        std::string("Số lượng ") + spec.batchNoun + " cho sản phẩm [" +
                             getProductCodeLabel(db, pid) + "] phải lớn hơn 0.",
                         0
                     };
                 }
-                const Record* pRec = prodTable->getRecordById(pid);
-                if (!pRec) return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
-                if (!isAdj && !getBool(pRec, "is_sold", true)) {
+                if (!orderedMap.contains(pid)) {
                     return OperationResult{
                         false,
-                        "Sản phẩm [" + getProductCodeLabel(db, pid) + "]" +
-                            (singleBatchMode ? spec.disallowedSoldMsg : " đã ngừng kinh doanh."),
+                        "Sản phẩm [" + getProductCodeLabel(db, pid) + "] trong " +
+                            spec.batchNoun + " không thuộc " + spec.orderNoun + " hàng.",
                         0
                     };
                 }
-                orderedMap[pid] = qty;
-            }
-
-            // Validate batches and enforce strict equality sum(batch.qty) == ordered_qty
-            HashMap<int, int> totalAllocated;
-            for (size_t b = 0; b < batches.size(); ++b) {
-                const auto& batch = batches[b];
-                if (batch.expectedDate.empty() || batch.expectedDate < orderDate) {
+                totalAllocated[pid] = (totalAllocated.contains(pid) ? totalAllocated[pid] : 0) + qty;
+                if (totalAllocated[pid] > orderedMap[pid]) {
                     return OperationResult{
                         false,
-                        std::string("Ngày dự kiến ") + spec.batchNoun + " " + std::to_string(b + 1) +
-                            " (" + batch.expectedDate + ") không được sớm hơn ngày đặt (" + orderDate + ").",
-                        0
-                    };
-                }
-                if (batch.items.empty()) {
-                    return OperationResult{
-                        false,
-                        std::string(isInbound ? "Đợt giao " : "Đợt xuất ") + std::to_string(b + 1) + " không có mặt hàng nào.",
-                        0
-                    };
-                }
-                for (size_t i = 0; i < batch.items.size(); ++i) {
-                    int pid = batch.items[i].first;
-                    int qty = batch.items[i].second;
-                    if (qty <= 0) {
-                        return OperationResult{
-                            false,
-                            std::string("Số lượng ") + spec.batchNoun + " cho sản phẩm [" +
-                                getProductCodeLabel(db, pid) + "] phải lớn hơn 0.",
-                            0
-                        };
-                    }
-                    if (!orderedMap.contains(pid)) {
-                        return OperationResult{
-                            false,
-                            "Sản phẩm [" + getProductCodeLabel(db, pid) + "] trong " +
-                                spec.batchNoun + " không thuộc " + spec.orderNoun + " hàng.",
-                            0
-                        };
-                    }
-                    totalAllocated[pid] = (totalAllocated.contains(pid) ? totalAllocated[pid] : 0) + qty;
-                    if (totalAllocated[pid] > orderedMap[pid]) {
-                        return OperationResult{
-                            false,
-                            "Tổng số lượng ấn định qua các " + std::string(spec.batchNoun) + " (" +
-                                std::to_string(totalAllocated[pid]) + ") vượt quá số lượng đặt (" +
-                                std::to_string(orderedMap[pid]) + ") cho sản phẩm [" +
-                                getProductCodeLabel(db, pid) + "].",
-                            0
-                        };
-                    }
-                }
-            }
-
-            for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
-                int pid = totalOrderedItems[i].first;
-                int ordQty = totalOrderedItems[i].second;
-                int allocQty = totalAllocated.contains(pid) ? totalAllocated[pid] : 0;
-                if (allocQty != ordQty) {
-                    return OperationResult{
-                        false,
-                        "Tổng số lượng của từng " + std::string(spec.batchNoun) + " (" +
-                            std::to_string(allocQty) + ") phải bằng đúng số lượng của " +
-                            spec.orderNoun + " (" + std::to_string(ordQty) + ") cho sản phẩm [" +
+                        "Tổng số lượng ấn định qua các " + std::string(spec.batchNoun) + " (" +
+                            std::to_string(totalAllocated[pid]) + ") vượt quá số lượng đặt (" +
+                            std::to_string(orderedMap[pid]) + ") cho sản phẩm [" +
                             getProductCodeLabel(db, pid) + "].",
                         0
                     };
                 }
             }
-
-            const Table* txnTable = db->getTable(spec.txnTable);
-            const Table* logTable = db->getTable(spec.logTable);
-            if (!txnTable || !logTable) {
-                return OperationResult{
-                    false,
-                    isInbound ? "Dữ liệu đơn nhập kho không khả dụng." : "Dữ liệu đơn xuất kho không khả dụng.",
-                    0
-                };
-            }
-
-            TxGuard tx(db);
-            if (!tx.begin()) {
-                return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
-            }
-
-            std::string orderCode;
-            OperationResult codeRes = allocateCode(
-                db,
-                isInbound ? "inbound_type" : "outbound_type",
-                "type", orderType, "code",
-                spec.txnTable, spec.txnCodeCol,
-                spec.txnPrefix, isInbound ? "PUR" : "SEL",
-                orderCode, true
-            );
-            if (!codeRes) return codeRes;
-
-            Record txnRec;
-            txnRec.set(spec.txnCodeCol, orderCode);
-            txnRec.set("customer_id", customerIdVal);
-            if (isAdj || !sourceCode.empty()) txnRec.set("source_code", sourceCode);
-            txnRec.set("order_at", orderDate);
-            txnRec.set("type", orderType);
-            txnRec.set("status", std::string("PENDING"));
-            txnRec.set(spec.nextNoCol, static_cast<int>(batches.size() + 1));
-            txnRec.set("note", note);
-
-            OperationResult r1 = db->insertRecord(spec.txnTable, txnRec);
-            if (!r1) return r1;
-
-            int txnId = findIdByUniqueCol(txnTable, spec.txnCodeCol, Value(orderCode), spec.txnPkCol);
-            if (txnId <= 0) {
-                return OperationResult{false, "Không thể tìm lại đơn hàng sau khi thêm.", 0};
-            }
-
-            for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
-                Record detRec;
-                detRec.set(spec.txnFkCol, txnId);
-                detRec.set("product_id", totalOrderedItems[i].first);
-                detRec.set("ordered_quantity", totalOrderedItems[i].second);
-                detRec.set("actual_quantity", 0);
-                OperationResult rd = db->insertRecord(spec.detTable, detRec);
-                if (!rd) return rd;
-            }
-
-            int totalAffected = 1 + static_cast<int>(totalOrderedItems.size());
-            for (size_t b = 0; b < batches.size(); ++b) {
-                const auto& batch = batches[b];
-                std::string logCode = formatSeqCode(orderCode + spec.logTag, static_cast<int>(b + 1), 2);
-
-                Record logRec;
-                logRec.set(spec.logCodeCol, logCode);
-                logRec.set(spec.txnFkCol, txnId);
-                logRec.set("expected_at", batch.expectedDate);
-                logRec.set(spec.logDateCol, Value{});
-                logRec.set("status", std::string("PENDING"));
-
-                OperationResult rLog = db->insertRecord(spec.logTable, logRec);
-                if (!rLog) return rLog;
-                totalAffected++;
-
-                int logId = findIdByUniqueCol(logTable, spec.logCodeCol, Value(logCode), spec.logPkCol);
-                if (logId <= 0) {
-                    return OperationResult{false, "Không thể tìm lại đợt giao vận sau khi thêm.", 0};
-                }
-
-                for (size_t i = 0; i < batch.items.size(); ++i) {
-                    Record logDet;
-                    logDet.set(spec.logFkCol, logId);
-                    logDet.set("product_id", batch.items[i].first);
-                    logDet.set("received_quantity", batch.items[i].second);
-                    logDet.set("actual_quantity", 0);
-                    OperationResult rld = db->insertRecord(spec.logDetTable, logDet);
-                    if (!rld) return rld;
-                    totalAffected++;
-                }
-            }
-
-            tx.commit();
-            std::string msg = std::string(singleBatchMode ? spec.singleSuccessMsg : spec.multiSuccessMsg) + orderCode;
-            return OperationResult{true, msg, totalAffected};
         }
 
-        OperationResult rejectPostConfirmBatch(Database* db, bool isInbound, int txnId)
-        {
-            if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
-            const Table* tbl = db->getTable(isInbound ? "inbound_transaction" : "outbound_transaction");
-            if (!tbl) {
+        for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
+            int pid = getInt(totalOrderedItems[i], "product_id", 0);
+            int ordQty = getInt(totalOrderedItems[i], "quantity", 0);
+            int allocQty = totalAllocated.contains(pid) ? totalAllocated[pid] : 0;
+            if (allocQty != ordQty) {
                 return OperationResult{
                     false,
-                    isInbound ? "Dữ liệu đơn nhập kho không khả dụng." : "Dữ liệu đơn xuất kho không khả dụng.",
+                    "Tổng số lượng của từng " + std::string(spec.batchNoun) + " (" +
+                        std::to_string(allocQty) + ") phải bằng đúng số lượng của " +
+                        spec.orderNoun + " (" + std::to_string(ordQty) + ") cho sản phẩm [" +
+                        getProductCodeLabel(db, pid) + "].",
                     0
                 };
             }
-            if (!tbl->getRecordById(txnId)) {
-                return OperationResult{
-                    false,
-                    isInbound ? "Không tìm thấy đơn nhập kho tương ứng." : "Không tìm thấy đơn xuất kho tương ứng.",
-                    0
-                };
-            }
+        }
+
+        const Table* txnTable = db->getTable(spec.txnTable);
+        const Table* logTable = db->getTable(spec.logTable);
+        if (!txnTable || !logTable) {
             return OperationResult{
                 false,
-                isInbound
-                    ? "Không được phép tạo thêm đợt giao hàng sau khi đã xác nhận đơn nhập."
-                    : "Không được phép tạo thêm đợt xuất hàng sau khi đã xác nhận đơn xuất.",
+                isInbound ? "Dữ liệu đơn nhập kho không khả dụng." : "Dữ liệu đơn xuất kho không khả dụng.",
                 0
             };
         }
 
-        OperationResult validateInboundTargetStatus(const std::string& inType, std::string& effTarget)
-        {
-            const bool isPurch = (inType == "PURCHASING" || inType == "PUR");
-            const bool isWrp = (inType == "WARRANTY_REPLACEMENT" || inType == "WRP");
-            const bool isWck = (inType == "WARRANTY_CHECKING" || inType == "WCK");
-            const bool isCrt = (inType == "CUSTOMER_RETURN" || inType == "CRT");
-            const bool isAdj = (inType == "ADJUSTMENT_IN" || inType == "ADJ");
-
-            if (effTarget.empty()) {
-                effTarget = (isWrp || isWck) ? "WARRANTY" : "AVAILABLE";
-            }
-
-            if (isPurch && effTarget != "AVAILABLE" && effTarget != "SCRAPPED") {
-                return OperationResult{false, "Đơn mua mới chỉ được nhận linh kiện với trạng thái 'Khả dụng' hoặc 'Lỗi/hỏng'.", 0};
-            }
-            if (isWrp && effTarget != "WARRANTY") {
-                return OperationResult{false, "Đơn đổi bảo hành hãng chỉ được nhận linh kiện với trạng thái 'Bảo hành'.", 0};
-            }
-            if (isWck && effTarget != "WARRANTY") {
-                return OperationResult{false, "Đơn nhận bảo hành chỉ được nhận linh kiện với trạng thái 'Bảo hành'.", 0};
-            }
-            if ((isCrt || isAdj) && !isInternalUnitStatus(effTarget)) {
-                std::string label = isCrt ? "Đơn khách trả hàng" : "Đơn nhập điều chỉnh";
-                return OperationResult{false, label + " chỉ được nhận linh kiện với trạng thái 'Khả dụng', 'Bảo hành' hoặc 'Lỗi/hỏng'.", 0};
-            }
-            if (effTarget == "OUT") {
-                return OperationResult{false, "Trạng thái nhận của đơn nhập kho không được là 'Đã xuất'.", 0};
-            }
-            return OperationResult{true, "", 0};
+        TxGuard tx(db);
+        if (!tx.begin()) {
+            return OperationResult{false, "Không thể khởi tạo phiên lưu dữ liệu.", 0};
         }
 
-        OperationResult insertNewUnitAndLog(
-            Database* db,
-            const Table* unitTable,
-            int productId,
-            std::string sn,
-            const std::string& targetStatus,
-            int deliveryId,
-            int& totalAffected
-        ) {
-            if (!sn.empty()) {
-                if (!isValidSerialFormat(sn)) {
-                    return OperationResult{false, "Mã serial '" + sn + "' không đúng định dạng SN-XXXXXXX.", 0};
-                }
-                if (!isSerialUnique(db, sn)) {
-                    return OperationResult{false, "Mã serial '" + sn + "' đã tồn tại trong kho linh kiện.", 0};
-                }
-            } else {
-                sn = generateUniqueSerial(db);
-            }
+        std::string orderCode;
+        OperationResult codeRes = allocateCode(
+            db,
+            isInbound ? "inbound_type" : "outbound_type",
+            "type", orderType, "code",
+            spec.txnTable, spec.txnCodeCol,
+            spec.txnPrefix, isInbound ? "PUR" : "SEL",
+            orderCode, true
+        );
+        if (!codeRes) return codeRes;
 
-            Record uRec;
-            uRec.set("product_id", productId);
-            uRec.set("serial", sn);
-            uRec.set("status", targetStatus);
+        Record txnRec;
+        txnRec.set(spec.txnCodeCol, orderCode);
+        txnRec.set("customer_id", customerIdVal);
+        if (isAdj || !sourceCode.empty()) txnRec.set("source_code", sourceCode);
+        txnRec.set("order_at", orderDate);
+        txnRec.set("type", orderType);
+        txnRec.set("status", std::string("PENDING"));
+        txnRec.set(spec.nextNoCol, static_cast<int>(batches.size() + 1));
+        txnRec.set("note", note);
 
-            OperationResult rU = db->insertRecord("unit_inventory", uRec);
-            if (!rU) return rU;
-            totalAffected++;
+        OperationResult r1 = db->insertRecord(spec.txnTable, txnRec);
+        if (!r1) return r1;
 
-            int unitId = findIdByUniqueCol(unitTable, "serial", Value(sn), "unit_id");
-            if (unitId <= 0) {
-                return OperationResult{false, "Không thể tìm lại linh kiện vừa thêm.", 0};
-            }
-
-            OperationResult rH = logStatusHistory(db, unitId, Value{}, targetStatus, deliveryId, "INBOUND");
-            if (!rH) return rH;
-            totalAffected++;
-            return OperationResult{true, "", 0};
+        int txnId = findIdByUniqueCol(txnTable, spec.txnCodeCol, Value(orderCode), spec.txnPkCol);
+        if (txnId <= 0) {
+            return OperationResult{false, "Không thể tìm lại đơn hàng sau khi thêm.", 0};
         }
 
-        OperationResult receiveExistingUnitAndLog(
-            Database* db,
-            int unitId,
-            const std::string& oldStatus,
-            const std::string& targetStatus,
-            int deliveryId,
-            int& totalAffected
-        ) {
-            Record uUp;
-            uUp.set("status", targetStatus);
-            OperationResult rU = db->update("unit_inventory", unitId, uUp);
-            if (!rU) return rU;
-            totalAffected++;
-
-            OperationResult rH = logStatusHistory(db, unitId, oldStatus, targetStatus, deliveryId, "INBOUND");
-            if (!rH) return rH;
-            totalAffected++;
-            return OperationResult{true, "", 0};
+        for (size_t i = 0; i < totalOrderedItems.size(); ++i) {
+            Record detRec;
+            detRec.set(spec.txnFkCol, txnId);
+            detRec.set("product_id", getInt(totalOrderedItems[i], "product_id", 0));
+            detRec.set("ordered_quantity", getInt(totalOrderedItems[i], "quantity", 0));
+            detRec.set("actual_quantity", 0);
+            OperationResult rd = db->insertRecord(spec.detTable, detRec);
+            if (!rd) return rd;
         }
 
-    } // anonymous namespace
+        int totalAffected = 1 + static_cast<int>(totalOrderedItems.size());
+        for (size_t b = 0; b < batches.size(); ++b) {
+            const std::string& expectedDate = batches[b].first;
+            const Vector<Record>& batchItems = batches[b].second;
+            std::string logCode = formatSeqCode(orderCode + spec.logTag, static_cast<int>(b + 1), 2);
+
+            Record logRec;
+            logRec.set(spec.logCodeCol, logCode);
+            logRec.set(spec.txnFkCol, txnId);
+            logRec.set("expected_at", expectedDate);
+            logRec.set(spec.logDateCol, Value{});
+            logRec.set("status", std::string("PENDING"));
+
+            OperationResult rLog = db->insertRecord(spec.logTable, logRec);
+            if (!rLog) return rLog;
+            totalAffected++;
+
+            int logId = findIdByUniqueCol(logTable, spec.logCodeCol, Value(logCode), spec.logPkCol);
+            if (logId <= 0) {
+                return OperationResult{false, "Không thể tìm lại đợt giao vận sau khi thêm.", 0};
+            }
+
+            for (size_t i = 0; i < batchItems.size(); ++i) {
+                Record logDet;
+                logDet.set(spec.logFkCol, logId);
+                logDet.set("product_id", getInt(batchItems[i], "product_id", 0));
+                logDet.set("received_quantity", getInt(batchItems[i], "quantity", 0));
+                logDet.set("actual_quantity", 0);
+                OperationResult rld = db->insertRecord(spec.logDetTable, logDet);
+                if (!rld) return rld;
+                totalAffected++;
+            }
+        }
+
+        tx.commit();
+        std::string msg = std::string(singleBatchMode ? spec.singleSuccessMsg : spec.multiSuccessMsg) + orderCode;
+        return OperationResult{true, msg, totalAffected};
+    }
+
+    // ========================================================
+    // SERIAL GENERATION & UNIT RECEIVING
+    // ========================================================
+
+    bool isValidSerialFormat(const std::string& serial)
+    {
+        if (serial.size() != 10 || serial.compare(0, 3, "SN-") != 0) return false;
+        for (size_t i = 3; i < 10; ++i) {
+            if (!std::isalnum(static_cast<unsigned char>(serial[i]))) return false;
+        }
+        return true;
+    }
+
+    bool isSerialUnique(Database* db, const std::string& serial)
+    {
+        if (!db) return true;
+        return isColumnValueUnique(db->getTable("unit_inventory"), "serial", serial);
+    }
+
+    std::string generateUniqueSerial(Database* db)
+    {
+        static const char charset[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        static const size_t charsetSize = sizeof(charset) - 1;
+        static std::mt19937_64 rng(1337 + std::chrono::steady_clock::now().time_since_epoch().count());
+        std::uniform_int_distribution<size_t> dist(0, charsetSize - 1);
+
+        for (int attempt = 0; attempt < 10000; ++attempt) {
+            std::string serial = "SN-";
+            serial.reserve(10);
+            for (int i = 0; i < 7; ++i) {
+                serial += charset[dist(rng)];
+            }
+            if (isSerialUnique(db, serial)) return serial;
+        }
+        return "SN-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()).substr(0, 7);
+    }
 
     // ========================================================
     // PRODUCT CODE & UNIQUENESS HELPERS
@@ -515,67 +450,25 @@ namespace user_create
     ) {
         if (!db) return "";
 
-        std::string brandCode = brandName;
-        if (const Table* brandTable = db->getTable("brand")) {
-            for (const auto& r : brandTable->view("brand", Value(brandName))) {
-                std::string c = getStr(r, "code");
-                if (!c.empty()) brandCode = c;
-                break;
-            }
+        Value bCodeVal = findFirstValue(db->getTable("brand"), "brand", Value(brandName), "code");
+        std::string brandCode = (!isNull(bCodeVal) && !valueToString(bCodeVal).empty()) ? valueToString(bCodeVal) : brandName;
+
+        Value cCodeVal = findFirstValue(db->getTable("category"), "category_name", Value(categoryName), "code");
+        std::string catCode = (!isNull(cCodeVal) && !valueToString(cCodeVal).empty()) ? valueToString(cCodeVal) : categoryName;
+
+        const Table* prodTable = db->getTable("product");
+        int brandSeq = prodTable ? static_cast<int>(prodTable->view("brand", Value(brandName)).size()) + 1 : 1;
+        int catSeq = prodTable ? static_cast<int>(prodTable->view("category", Value(categoryName)).size()) + 1 : 1;
+
+        std::string code = formatSeqCode(brandCode + "-" + catCode + "-", brandSeq, 4) +
+                           formatSeqCode("-", catSeq, 4);
+        while (!isColumnValueUnique(prodTable, "product_code", code)) {
+            brandSeq++;
+            catSeq++;
+            code = formatSeqCode(brandCode + "-" + catCode + "-", brandSeq, 4) +
+                   formatSeqCode("-", catSeq, 4);
         }
-
-        std::string catCode = categoryName;
-        if (const Table* catTable = db->getTable("category")) {
-            for (const auto& r : catTable->view("category_name", Value(categoryName))) {
-                std::string c = getStr(r, "code");
-                if (!c.empty()) catCode = c;
-                break;
-            }
-        }
-
-        int brandSeq = 1;
-        int catSeq = 1;
-        if (const Table* prodTable = db->getTable("product")) {
-            brandSeq = static_cast<int>(prodTable->view("brand", Value(brandName)).size()) + 1;
-            catSeq = static_cast<int>(prodTable->view("category", Value(categoryName)).size()) + 1;
-        }
-
-        return formatSeqCode(brandCode + "-" + catCode + "-", brandSeq, 4) +
-               formatSeqCode("-", catSeq, 4);
-    }
-
-    bool isValidProductCodeFormat(const std::string& code)
-    {
-        if (code.length() < 13) return false;
-
-        Vector<std::string> parts;
-        std::stringstream ss(code);
-        std::string token;
-        while (std::getline(ss, token, '-')) {
-            parts.push_back(token);
-        }
-
-        if (parts.size() != 4 || parts[0].empty() || parts[1].empty()) return false;
-        if (parts[2].length() != 4 || parts[3].length() != 4) return false;
-
-        for (char c : parts[2]) if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-        for (char c : parts[3]) if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-        return true;
-    }
-
-    bool isProductCodeUnique(Database* db, const std::string& code)
-    {
-        return !db || isColumnValueUnique(db->getTable("product"), "product_code", code);
-    }
-
-    bool isBarcodeUnique(Database* db, const std::string& barcode)
-    {
-        return !db || isColumnValueUnique(db->getTable("product"), "barcode", barcode);
-    }
-
-    bool isSkuUnique(Database* db, const std::string& sku)
-    {
-        return !db || isColumnValueUnique(db->getTable("product"), "sku", sku);
+        return code;
     }
 
     OperationResult insertRecord(Database* db, const std::string& tableName, const Record& r)
@@ -622,12 +515,13 @@ namespace user_create
             return OperationResult{false, "Danh mục '" + catUpper + "' không tồn tại trong hệ thống.", 0};
         }
 
+        const Table* prodTable = db->getTable("product");
         std::string prodCode = getStr(productRecord, "product_code");
         if (prodCode.empty()) return OperationResult{false, "Mã sản phẩm không được để trống.", 0};
         if (!isValidProductCodeFormat(prodCode)) {
             return OperationResult{false, "Định dạng mã sản phẩm không hợp lệ (yêu cầu dạng: BRAND-CAT-XXXX-YYYY).", 0};
         }
-        if (!isProductCodeUnique(db, prodCode)) {
+        if (!isColumnValueUnique(prodTable, "product_code", prodCode)) {
             return OperationResult{false, "Mã sản phẩm '" + prodCode + "' đã tồn tại trong hệ thống.", 0};
         }
 
@@ -636,13 +530,13 @@ namespace user_create
         if (barcode.length() != 13) {
             return OperationResult{false, "Mã vạch phải đúng 13 ký số (chuẩn EAN-13).", 0};
         }
-        if (!isBarcodeUnique(db, barcode)) {
+        if (!isColumnValueUnique(prodTable, "barcode", barcode)) {
             return OperationResult{false, "Mã vạch '" + barcode + "' đã tồn tại trong hệ thống.", 0};
         }
 
         std::string sku = getStr(productRecord, "sku");
         if (sku.empty()) return OperationResult{false, "Mã SKU không được để trống.", 0};
-        if (!isSkuUnique(db, sku)) {
+        if (!isColumnValueUnique(prodTable, "sku", sku)) {
             return OperationResult{false, "Mã SKU '" + sku + "' đã tồn tại trong hệ thống.", 0};
         }
 
@@ -796,124 +690,76 @@ namespace user_create
     // TRANSACTION & LOGISTICS COUPLED CREATION
     // ========================================================
 
-    OperationResult createInboundOrder(
-        Database* db,
-        const std::string& inboundType,
-        const std::string& customerCode,
-        const Vector<Pair<int, int>>& items,
-        const std::string& orderDate,
-        const std::string& expectedDeliveryDate,
-        const std::string& note,
-        const std::string& sourceCode
-    ) {
-        Vector<LogisticsBatchInput> batches;
-        batches.push_back(LogisticsBatchInput{expectedDeliveryDate, items});
-        return createOrderWithBatchesInternal(db, true, inboundType, customerCode, items, batches, orderDate, note, sourceCode, true);
-    }
-
-    OperationResult createOutboundOrder(
-        Database* db,
-        const std::string& outboundType,
-        const std::string& customerCode,
-        const Vector<Pair<int, int>>& items,
-        const std::string& orderDate,
-        const std::string& expectedShipDate,
-        const std::string& note,
-        const std::string& sourceCode
-    ) {
-        Vector<LogisticsBatchInput> batches;
-        batches.push_back(LogisticsBatchInput{expectedShipDate, items});
-        return createOrderWithBatchesInternal(db, false, outboundType, customerCode, items, batches, orderDate, note, sourceCode, true);
-    }
-
-    OperationResult createInboundOrderWithDeliveries(
-        Database* db,
-        const std::string& inboundType,
-        const std::string& customerCode,
-        const Vector<Pair<int, int>>& totalOrderedItems,
-        const Vector<LogisticsBatchInput>& deliveryBatches,
-        const std::string& orderDate,
-        const std::string& note,
-        const std::string& sourceCode
-    ) {
-        return createOrderWithBatchesInternal(db, true, inboundType, customerCode, totalOrderedItems, deliveryBatches, orderDate, note, sourceCode, false);
-    }
-
-    OperationResult createOutboundOrderWithShipments(
-        Database* db,
-        const std::string& outboundType,
-        const std::string& customerCode,
-        const Vector<Pair<int, int>>& totalOrderedItems,
-        const Vector<LogisticsBatchInput>& shipmentBatches,
-        const std::string& orderDate,
-        const std::string& note,
-        const std::string& sourceCode
-    ) {
-        return createOrderWithBatchesInternal(db, false, outboundType, customerCode, totalOrderedItems, shipmentBatches, orderDate, note, sourceCode, false);
-    }
-
-    OperationResult createDeliveryBatch(
-        Database* db,
-        int inboundTransactionId,
-        const std::string& expectedDate,
-        const Vector<Pair<int, int>>& items
-    ) {
-        (void)expectedDate;
-        (void)items;
-        return rejectPostConfirmBatch(db, true, inboundTransactionId);
-    }
-
-    OperationResult createShipmentBatch(
-        Database* db,
-        int outboundTransactionId,
-        const std::string& expectedDate,
-        const Vector<Pair<int, int>>& items
-    ) {
-        (void)expectedDate;
-        (void)items;
-        return rejectPostConfirmBatch(db, false, outboundTransactionId);
-    }
-
     // ========================================================
     // SERIAL GENERATION & UNIT RECEIVING
     // ========================================================
 
-    bool isValidSerialFormat(const std::string& serial)
-    {
-        if (serial.size() != 10 || serial.compare(0, 3, "SN-") != 0) return false;
-        for (size_t i = 3; i < 10; ++i) {
-            if (!std::isalnum(static_cast<unsigned char>(serial[i]))) return false;
-        }
-        return true;
-    }
-
-    bool isSerialUnique(Database* db, const std::string& serial)
-    {
-        if (!db) return true;
-        return isColumnValueUnique(db->getTable("unit_inventory"), "serial", serial);
-    }
-
-    std::string generateUniqueSerial(Database* db)
-    {
-        static const char charset[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        static const size_t charsetSize = sizeof(charset) - 1;
-        static std::mt19937_64 rng(1337 + std::chrono::steady_clock::now().time_since_epoch().count());
-        std::uniform_int_distribution<size_t> dist(0, charsetSize - 1);
-
-        for (int attempt = 0; attempt < 10000; ++attempt) {
-            std::string serial = "SN-";
-            for (int i = 0; i < 7; ++i) {
-                serial += charset[dist(rng)];
+    namespace {
+        OperationResult insertNewUnitAndLog(
+            Database* db,
+            const Table* unitTable,
+            int productId,
+            std::string sn,
+            const std::string& targetStatus,
+            int deliveryId,
+            int& totalAffected
+        ) {
+            if (!sn.empty()) {
+                if (!isValidSerialFormat(sn)) {
+                    return OperationResult{false, "Mã serial '" + sn + "' không đúng định dạng SN-XXXXXXX.", 0};
+                }
+                if (!isSerialUnique(db, sn)) {
+                    return OperationResult{false, "Mã serial '" + sn + "' đã tồn tại trong kho linh kiện.", 0};
+                }
+            } else {
+                sn = generateUniqueSerial(db);
             }
-            if (isSerialUnique(db, serial)) return serial;
+
+            Record uRec;
+            uRec.set("product_id", productId);
+            uRec.set("serial", sn);
+            uRec.set("status", targetStatus);
+
+            OperationResult rU = db->insertRecord("unit_inventory", uRec);
+            if (!rU) return rU;
+            totalAffected++;
+
+            int unitId = findIdByUniqueCol(unitTable, "serial", Value(sn), "unit_id");
+            if (unitId <= 0) {
+                return OperationResult{false, "Không thể tìm lại linh kiện vừa thêm.", 0};
+            }
+
+            OperationResult rH = logStatusHistory(db, unitId, Value{}, targetStatus, deliveryId, "INBOUND");
+            if (!rH) return rH;
+            totalAffected++;
+            return OperationResult{true, "", 0};
         }
-        return "SN-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()).substr(0, 7);
-    }
+
+        OperationResult receiveExistingUnitAndLog(
+            Database* db,
+            int unitId,
+            const std::string& oldStatus,
+            const std::string& targetStatus,
+            int deliveryId,
+            int& totalAffected
+        ) {
+            Record uUp;
+            uUp.set("status", targetStatus);
+            OperationResult rU = db->update("unit_inventory", unitId, uUp);
+            if (!rU) return rU;
+            totalAffected++;
+
+            OperationResult rH = logStatusHistory(db, unitId, oldStatus, targetStatus, deliveryId, "INBOUND");
+            if (!rH) return rH;
+            totalAffected++;
+            return OperationResult{true, "", 0};
+        }
+    } // anonymous namespace
 
     static OperationResult receiveUnitsForDeliveryBatchInternal(
         Database* db,
         int deliveryId,
-        const Vector<BatchReceiveUnitEntry>& entries,
+        const Vector<Record>& entries,
         bool manageTransaction
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
@@ -964,16 +810,16 @@ namespace user_create
         resolvedStatuses.reserve(entries.size());
 
         for (size_t i = 0; i < entries.size(); ++i) {
-            int pid = entries[i].productId;
+            int pid = getInt(entries[i], "product_id", 0);
             if (pid <= 0) {
                 return OperationResult{false, "Mã sản phẩm trong danh sách nhận hàng không hợp lệ.", 0};
             }
 
-            std::string effTarget = entries[i].targetStatus;
+            std::string effTarget = getStr(entries[i], "target_status");
             OperationResult stRes = validateInboundTargetStatus(inType, effTarget);
             if (!stRes) return stRes;
 
-            if (!isNewAcquisition && !isAdjustmentIn && entries[i].serial.empty()) {
+            if (!isNewAcquisition && !isAdjustmentIn && getStr(entries[i], "serial").empty()) {
                 return OperationResult{false, "Đơn " + schema_i18n::orderTypeVi(inType) + " yêu cầu cung cấp mã serial cho từng linh kiện.", 0};
             }
 
@@ -1042,7 +888,7 @@ namespace user_create
 
             for (size_t k = 0; k < idxList.size(); ++k) {
                 size_t eIdx = idxList[k];
-                const std::string& sn = entries[eIdx].serial;
+                const std::string sn = getStr(entries[eIdx], "serial");
                 const std::string& effTarget = resolvedStatuses[eIdx];
 
                 if (isAdjustmentIn) {
@@ -1141,37 +987,16 @@ namespace user_create
     OperationResult receiveUnitsForDeliveryBatch(
         Database* db,
         int deliveryId,
-        const Vector<BatchReceiveUnitEntry>& entries
+        const Vector<Record>& entries
     ) {
         return receiveUnitsForDeliveryBatchInternal(db, deliveryId, entries, true);
-    }
-
-    OperationResult receiveUnitsForDelivery(
-        Database* db,
-        int deliveryId,
-        int productId,
-        const std::string& targetStatus,
-        int quantity,
-        const Vector<std::string>& customSerials
-    ) {
-        if (quantity <= 0) return OperationResult{false, "Số lượng linh kiện cần nhận phải lớn hơn 0.", 0};
-        Vector<BatchReceiveUnitEntry> entries;
-        entries.reserve(static_cast<size_t>(quantity));
-        for (int k = 0; k < quantity; ++k) {
-            BatchReceiveUnitEntry e;
-            e.productId = productId;
-            e.targetStatus = targetStatus;
-            e.serial = (k < static_cast<int>(customSerials.size())) ? customSerials[k] : "";
-            entries.push_back(e);
-        }
-        return receiveUnitsForDeliveryBatch(db, deliveryId, entries);
     }
 
     OperationResult createAndReceiveAdjustmentInbound(
         Database* db,
         const std::string& checkCode,
         const std::string& orderDate,
-        const Vector<BatchReceiveUnitEntry>& entries,
+        const Vector<Record>& entries,
         const std::string& note
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
@@ -1185,7 +1010,7 @@ namespace user_create
         HashMap<int, int> qtyByPid;
         Vector<int> orderedPids;
         for (size_t i = 0; i < entries.size(); ++i) {
-            int pid = entries[i].productId;
+            int pid = getInt(entries[i], "product_id", 0);
             if (pid <= 0 || !prodTable->getRecordById(pid)) {
                 return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
             }
@@ -1223,35 +1048,9 @@ namespace user_create
         };
     }
 
-    OperationResult receiveUnitForDelivery(
-        Database* db,
-        int deliveryId,
-        int productId,
-        const std::string& targetStatus,
-        const std::string& customSerial
-    ) {
-        Vector<std::string> serials;
-        if (!customSerial.empty()) serials.push_back(customSerial);
-        return receiveUnitsForDelivery(db, deliveryId, productId, targetStatus, 1, serials);
-    }
-
     // ========================================================
     // INVENTORY CHECK & ADJUSTMENT MOVEMENT CREATION
     // ========================================================
-
-    std::string generateUniqueCheckCode(Database* db, const std::string& checkType)
-    {
-        std::string code;
-        allocateCode(db, "check_type", "check_type", checkType, "", "inventory_check", "check_code", "CHK-", checkType, code, false);
-        return code;
-    }
-
-    std::string generateUniqueAdjustCode(Database* db, const std::string& reason)
-    {
-        std::string code;
-        allocateCode(db, "reason", "reason", reason, "code", "adjustment_movement", "adjust_code", "ADJ-", "STD", code, false);
-        return code;
-    }
 
     OperationResult createInventoryCheck(
         Database* db,
@@ -1275,14 +1074,23 @@ namespace user_create
             return OperationResult{false, "Các bảng dữ liệu kiểm kho không tồn tại.", 0};
         }
 
+        // Deduplicate productIds while validating existence
+        HashMap<int, bool> seenPids;
+        Vector<int> uniquePids;
+        uniquePids.reserve(productIds.size());
         for (size_t i = 0; i < productIds.size(); ++i) {
-            if (!prodTbl->getRecordById(productIds[i])) {
+            int pid = productIds[i];
+            if (!prodTbl->getRecordById(pid)) {
                 return OperationResult{false, "Sản phẩm không tồn tại trong danh mục.", 0};
+            }
+            if (!seenPids.contains(pid)) {
+                seenPids[pid] = true;
+                uniquePids.push_back(pid);
             }
         }
 
         OperationResult freezeRes = checkStockFreeze(
-            db, productIds,
+            db, uniquePids,
             "Vui lòng hoàn thành hoặc hủy đợt cũ trước khi mở đợt kiểm mới trùng sản phẩm."
         );
         if (!freezeRes) return freezeRes;
@@ -1313,8 +1121,8 @@ namespace user_create
             return OperationResult{false, "Không thể tìm lại đợt kiểm kho vừa tạo.", 0};
         }
 
-        for (size_t i = 0; i < productIds.size(); ++i) {
-            int pid = productIds[i];
+        for (size_t i = 0; i < uniquePids.size(); ++i) {
+            int pid = uniquePids[i];
             ProductStock sysStock = readProductStock(prodTbl->getRecordById(pid));
 
             Record cqRec;
@@ -1342,8 +1150,8 @@ namespace user_create
             if (!db->getTable("inventory_check_unit")) {
                 return OperationResult{false, "Dữ liệu linh kiện kiểm kê không khả dụng.", 0};
             }
-            for (size_t pi = 0; pi < productIds.size(); ++pi) {
-                int pid = productIds[pi];
+            for (size_t pi = 0; pi < uniquePids.size(); ++pi) {
+                int pid = uniquePids[pi];
                 int cqId = pidToCqId.contains(pid) ? pidToCqId[pid] : 0;
                 for (const auto& u : unitTbl->view("product_id", Value(pid))) {
                     std::string st = getStr(u, "status");
@@ -1371,7 +1179,7 @@ namespace user_create
         const std::string& sourceCheckCode,
         const std::string& reason,
         const std::string& adjustedAt,
-        const Vector<AdjustMovementItem>& items,
+        const Vector<Record>& items,
         const std::string& note
     ) {
         if (!db) return OperationResult{false, "Cơ sở dữ liệu chưa được khởi tạo.", 0};
@@ -1379,20 +1187,27 @@ namespace user_create
         if (adjustedAt.empty()) return OperationResult{false, "Ngày điều chỉnh không được để trống.", 0};
         if (items.empty()) return OperationResult{false, "Phiếu điều chỉnh phải có ít nhất một mặt hàng.", 0};
 
-        // Merge duplicate (productId, fromStatus, toStatus) lines
-        Vector<AdjustMovementItem> effectiveItems;
+        // O(M) merge of duplicate (product_id, from_status, to_status) lines
+        struct MergedItem {
+            int productId = 0;
+            std::string fromStatus;
+            std::string toStatus;
+            int quantity = 0;
+        };
+        Vector<MergedItem> effectiveItems;
+        HashMap<std::string, size_t> keyToIdx;
         for (size_t i = 0; i < items.size(); ++i) {
-            bool merged = false;
-            for (size_t j = 0; j < effectiveItems.size(); ++j) {
-                if (effectiveItems[j].productId == items[i].productId &&
-                    effectiveItems[j].fromStatus == items[i].fromStatus &&
-                    effectiveItems[j].toStatus == items[i].toStatus) {
-                    effectiveItems[j].quantity += items[i].quantity;
-                    merged = true;
-                    break;
-                }
+            int pid = getInt(items[i], "product_id", 0);
+            std::string fromSt = getStr(items[i], "from_status");
+            std::string toSt = getStr(items[i], "to_status");
+            int qty = getInt(items[i], "quantity", 0);
+            std::string key = std::to_string(pid) + "|" + fromSt + "|" + toSt;
+            if (keyToIdx.contains(key)) {
+                effectiveItems[keyToIdx[key]].quantity += qty;
+            } else {
+                keyToIdx[key] = effectiveItems.size();
+                effectiveItems.push_back(MergedItem{pid, fromSt, toSt, qty});
             }
-            if (!merged) effectiveItems.push_back(items[i]);
         }
 
         if ((reason == "STOCKTAKE_DIFF" || reason == "STOCK_DIFF") && sourceCheckCode.empty()) {
@@ -1485,106 +1300,5 @@ namespace user_create
 
         tx.commit();
         return OperationResult{true, "Tạo phiếu điều chỉnh trạng thái thành công! Mã: " + adjCode, adjId};
-    }
-
-    OperationResult createAdjustmentsFromCheck(
-        Database* db,
-        int checkId,
-        const std::string& actionDate
-    ) {
-        if (!db || checkId <= 0) return OperationResult{false, "Tham số kiểm kho không hợp lệ.", 0};
-        const Table* chkTbl = db->getTable("inventory_check");
-        const Table* cqTbl = db->getTable("inventory_check_quantity");
-        if (!chkTbl || !cqTbl) return OperationResult{false, "Dữ liệu kiểm kê không khả dụng.", 0};
-
-        const Record* chkRec = chkTbl->getRecordById(checkId);
-        if (!chkRec) return OperationResult{false, "Không tìm thấy đợt kiểm kê tương ứng.", 0};
-
-        if (getStr(chkRec, "status") != "COMPLETED") {
-            return OperationResult{false, "Chỉ có thể tạo đơn điều chỉnh sau khi đợt kiểm kê đã được chuyển sang trạng thái Hoàn thành.", 0};
-        }
-
-        std::string checkCode = getStr(chkRec, "check_code");
-        HashMap<int, int> inMap, outMap;
-        struct ShiftKey { int pid; std::string fromSt; std::string toSt; };
-        Vector<ShiftKey> shiftKeys;
-        Vector<int> shiftCounts;
-
-        if (const Table* cuTbl = db->getTable("inventory_check_unit")) {
-            for (const auto& cu : cuTbl->view("check_id", Value(checkId))) {
-                std::string sysSt = getStr(cu, "system_status");
-                std::string scanSt = getStr(cu, "scanned_status");
-                int cqId = getInt(cu, "check_quantity_id", 0);
-                int pid = getInt(cqTbl->getRecordById(cqId), "product_id", 0);
-                if (pid <= 0) continue;
-
-                // Strict No-Netting Classification (Rule 5.2.2)
-                if (sysSt == "OUT" || sysSt.empty()) {
-                    if (!scanSt.empty() && scanSt != "OUT") inMap[pid] = (inMap.contains(pid) ? inMap[pid] : 0) + 1;
-                } else if (scanSt.empty() || scanSt == "OUT") {
-                    outMap[pid] = (outMap.contains(pid) ? outMap[pid] : 0) + 1;
-                } else if (sysSt != scanSt) {
-                    bool found = false;
-                    for (size_t sk = 0; sk < shiftKeys.size(); ++sk) {
-                        if (shiftKeys[sk].pid == pid && shiftKeys[sk].fromSt == sysSt && shiftKeys[sk].toSt == scanSt) {
-                            shiftCounts[sk]++;
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (!found) {
-                        shiftKeys.push_back({pid, sysSt, scanSt});
-                        shiftCounts.push_back(1);
-                    }
-                }
-            }
-        }
-
-        Vector<Pair<int, int>> inboundItems, outboundItems;
-        Vector<AdjustMovementItem> movements;
-        for (const auto& kv : inMap) if (kv.second > 0) inboundItems.push_back({kv.first, kv.second});
-        for (const auto& kv : outMap) if (kv.second > 0) outboundItems.push_back({kv.first, kv.second});
-        for (size_t sk = 0; sk < shiftKeys.size(); ++sk) {
-            movements.push_back({shiftKeys[sk].pid, shiftKeys[sk].fromSt, shiftKeys[sk].toSt, shiftCounts[sk]});
-        }
-
-        int createdCount = 0;
-        std::string resultMsg = "Kết quả tạo điều chỉnh từ đợt kiểm kho " + checkCode + ":\\n";
-
-        auto appendResult = [&](const OperationResult& res, const std::string& okLine, const std::string& errPrefix) {
-            if (res.success) {
-                createdCount++;
-                resultMsg += okLine;
-            } else {
-                resultMsg += errPrefix + res.message + "\\n";
-            }
-        };
-
-        if (!inboundItems.empty()) {
-            appendResult(
-                createInboundOrder(db, "ADJUSTMENT_IN", "", inboundItems, actionDate, actionDate,
-                    "Điều chỉnh nhập kho tự động từ đợt kiểm kho " + checkCode, checkCode),
-                "- Đã tạo đơn nhập điều chỉnh.\\n", "- Lỗi tạo đơn nhập điều chỉnh: "
-            );
-        }
-        if (!outboundItems.empty()) {
-            appendResult(
-                createOutboundOrder(db, "ADJUSTMENT_OUT", "", outboundItems, actionDate, actionDate,
-                    "Điều chỉnh xuất kho tự động từ đợt kiểm kho " + checkCode, checkCode),
-                "- Đã tạo đơn xuất điều chỉnh.\\n", "- Lỗi tạo đơn xuất điều chỉnh: "
-            );
-        }
-        if (!movements.empty()) {
-            appendResult(
-                createAdjustmentMovement(db, checkCode, "STOCKTAKE_DIFF", actionDate, movements,
-                    "Điều chỉnh trạng thái linh kiện từ đợt kiểm kê " + checkCode),
-                "- Đã tạo phiếu điều chỉnh trạng thái.\\n", "- Lỗi tạo phiếu điều chỉnh: "
-            );
-        }
-
-        if (createdCount == 0 && inboundItems.empty() && outboundItems.empty()) {
-            return OperationResult{true, "Số lượng kiểm kê khớp hoàn toàn với hệ thống. Không cần tạo đơn điều chỉnh.", 0};
-        }
-        return OperationResult{createdCount > 0, resultMsg, createdCount};
     }
 }

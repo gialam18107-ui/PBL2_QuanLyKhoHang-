@@ -828,8 +828,13 @@ int main(int argc, char* argv[]) {
             adjustId = getIntVal(r, "adjust_id", 0);
         }
     } else if (firstProdId > 0) {
+        Record movIt;
+        movIt.set("product_id", firstProdId);
+        movIt.set("from_status", std::string("AVAILABLE"));
+        movIt.set("to_status", std::string("WARRANTY"));
+        movIt.set("quantity", 1);
         auto res = user_create::createAdjustmentMovement(
-            &db, "", "OTHER", "2026-12-20", {{firstProdId, "AVAILABLE", "WARRANTY", 1}}, "Audit temporary movement");
+            &db, "", "OTHER", "2026-12-20", {movIt}, "Audit temporary movement");
         if (res.success) {
             if (const Table* nt = db.getTable("adjustment_movement")) {
                 for (const auto& r : nt->view()) {

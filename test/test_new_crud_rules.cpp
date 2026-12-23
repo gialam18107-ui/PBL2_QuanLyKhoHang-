@@ -21,6 +21,22 @@ static int safeGetInt(const Record& r, const string& col, int defaultVal = 0) {
     return defaultVal;
 }
 
+static Record makeItemRec(int productId, int quantity) {
+    Record r;
+    r.set("product_id", productId);
+    r.set("quantity", quantity);
+    return r;
+}
+
+static Record makeAdjItemRec(int productId, const string& fromSt, const string& toSt, int quantity) {
+    Record r;
+    r.set("product_id", productId);
+    r.set("from_status", fromSt);
+    r.set("to_status", toSt);
+    r.set("quantity", quantity);
+    return r;
+}
+
 static string safeGetString(const Record& r, const string& col, const string& defaultVal = "") {
     if (!r.has(col)) return defaultVal;
     const auto& v = r.get(col);
@@ -180,8 +196,13 @@ int main() {
     OperationResult rCompQuan = user_update::updateStatus(&db, "inventory_check", chkId, "COMPLETED");
     assert(rCompQuan.success);
 
-    OperationResult rGenAdj = user_create::createAdjustmentsFromCheck(&db, chkId, "2026-11-01");
-    cout << "[+] createAdjustmentsFromCheck result: " << rGenAdj.message << endl;
+    Vector<Record> adjOutItems = {makeItemRec(1, 1)};
+    OperationResult rGenAdj = user_create::createOrder(
+        &db, false, "ADJUSTMENT_OUT", "", adjOutItems,
+        {Pair<string, Vector<Record>>("2026-11-01", adjOutItems)},
+        "2026-11-01", "Adjustment from check", chkCode
+    );
+    cout << "[+] createOrder ADJUSTMENT_OUT result: " << rGenAdj.message << endl;
     assert(rGenAdj.success);
 
     // Verify that ADJUSTMENT_OUT transaction was created with customer_id == NULL and source_code == chkCode
@@ -268,8 +289,7 @@ int main() {
     printHeader("TEST 6: Rule 5.6 Adjustment Order Status Transitions & Cancellation");
 
     // 6.1 Create an adjustment movement in PENDING status
-    Vector<user_create::AdjustMovementItem> movItems;
-    movItems.push_back({1, "AVAILABLE", "SCRAPPED", 1});
+    Vector<Record> movItems = {makeAdjItemRec(1, "AVAILABLE", "SCRAPPED", 1)};
     OperationResult rMov = user_create::createAdjustmentMovement(&db, "", "DAMAGED", "2026-11-02", movItems, "Test cancel");
     assert(rMov.success);
     int testAdjId = rMov.affectedCount;
@@ -288,8 +308,7 @@ int main() {
     assert(!rReopen.success);
 
     // 6.4 Create another adjustment movement with quota = 2 and complete under-fulfilled to COMPLETED: MUST SUCCEED
-    Vector<user_create::AdjustMovementItem> movItems2;
-    movItems2.push_back({1, "AVAILABLE", "SCRAPPED", 2});
+    Vector<Record> movItems2 = {makeAdjItemRec(1, "AVAILABLE", "SCRAPPED", 2)};
     OperationResult rMov2 = user_create::createAdjustmentMovement(&db, "", "DAMAGED", "2026-11-02", movItems2, "Test under-fulfilled complete");
     assert(rMov2.success);
     int testAdjId2 = rMov2.affectedCount;
@@ -311,10 +330,9 @@ int main() {
 
     // 6.6 Create Inbound Adjustment transaction with source_code, then transition transaction to COMPLETED under-fulfilled: MUST SUCCEED
     assert(inTxnTbl != nullptr);
-    Vector<Pair<int, int>> inItems;
-    inItems.push_back(Pair<int, int>(1, 5));
+    Vector<Record> inItems = {makeItemRec(1, 5)};
     string unitChkCode = safeGetString(checks.back(), "check_code");
-    OperationResult rInAdj = user_create::createInboundOrder(&db, "ADJUSTMENT_IN", "", inItems, "2026-11-02", "2026-11-03", "Test Inbound Adj", unitChkCode);
+    OperationResult rInAdj = user_create::createOrder(&db, true, "ADJUSTMENT_IN", "", inItems, {Pair<string, Vector<Record>>("2026-11-03", inItems)}, "2026-11-02", "Test Inbound Adj", unitChkCode);
     cout << "  - Create Inbound Adj: " << (rInAdj.success ? "SUCCESS" : "FAILED") << " | Msg: [" << rInAdj.message << "]\n";
     assert(rInAdj.success);
     size_t pos = rInAdj.message.find("Mã: ");
@@ -394,8 +412,7 @@ int main() {
     }
     assert(!validSerial.empty());
 
-    Vector<user_create::AdjustMovementItem> movItems3;
-    movItems3.push_back({1, "AVAILABLE", "SCRAPPED", 2});
+    Vector<Record> movItems3 = {makeAdjItemRec(1, "AVAILABLE", "SCRAPPED", 2)};
     OperationResult rMov3 = user_create::createAdjustmentMovement(&db, "", "DAMAGED", "2026-11-03", movItems3, "Test partial movement");
     assert(rMov3.success);
     int testAdjId3 = rMov3.affectedCount;
@@ -425,9 +442,8 @@ int main() {
     assert(adjStAfter == "PROCESSING");
 
     // 6.10 Standard Inbound Order cancellation & delivery cascade
-    Vector<Pair<int, int>> purItems;
-    purItems.push_back(Pair<int, int>(1, 10));
-    OperationResult rPur = user_create::createInboundOrder(&db, "PURCHASING", "BS-0000001", purItems, "2026-11-03", "2026-11-04", "Test Pur Order");
+    Vector<Record> purItems = {makeItemRec(1, 10)};
+    OperationResult rPur = user_create::createOrder(&db, true, "PURCHASING", "BS-0000001", purItems, {Pair<string, Vector<Record>>("2026-11-04", purItems)}, "2026-11-03", "Test Pur Order");
     cout << "  - Create PURCHASING order: " << (rPur.success ? "SUCCESS" : "FAILED") << " | Msg: " << rPur.message << endl;
     assert(rPur.success);
     string purCode = rPur.message.substr(rPur.message.find("IN-"));
@@ -458,9 +474,8 @@ int main() {
     assert(!rReopenInbound.success);
 
     // 6.11 Standard Outbound Order state transitions
-    Vector<Pair<int, int>> sellItems;
-    sellItems.push_back(Pair<int, int>(1, 1));
-    OperationResult rSell = user_create::createOutboundOrder(&db, "SELLING", "BS-0000001", sellItems, "2026-11-03", "2026-11-04", "Test Sell Order");
+    Vector<Record> sellItems = {makeItemRec(1, 1)};
+    OperationResult rSell = user_create::createOrder(&db, false, "SELLING", "BS-0000001", sellItems, {Pair<string, Vector<Record>>("2026-11-04", sellItems)}, "2026-11-03", "Test Sell Order");
     cout << "  - Create SELLING order: " << (rSell.success ? "SUCCESS" : "FAILED") << " | Msg: " << rSell.message << endl;
     assert(rSell.success);
     string sellCode = rSell.message.substr(rSell.message.find("OUT-"));

@@ -1385,7 +1385,7 @@ void InventoryCheckReconciliationDialog::onCreateInboundAdj()
 {
     if (!db || checkId <= 0 || checkStatus != "COMPLETED") return;
 
-    Vector<user_create::BatchReceiveUnitEntry> entries;
+    Vector<Record> entries;
     std::map<int, int> prodCounts;
     for (int r = 0; r < missingUnitTable->rowCount(); ++r) {
         auto* chk = missingUnitTable->item(r, 0);
@@ -1396,7 +1396,11 @@ void InventoryCheckReconciliationDialog::onCreateInboundAdj()
                 int qty = isUnrec ? std::max(1, u.quantity) : 1;
                 std::string sn = isUnrec ? "" : u.serial.toStdString();
                 for (int k = 0; k < qty; ++k) {
-                    entries.push_back({u.productId, u.physicalCondition.toStdString(), sn});
+                    Record e;
+                    e.set("product_id", u.productId);
+                    e.set("target_status", u.physicalCondition.toStdString());
+                    e.set("serial", sn);
+                    entries.push_back(std::move(e));
                     prodCounts[u.productId]++;
                 }
             }
