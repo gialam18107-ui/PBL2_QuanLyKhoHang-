@@ -84,7 +84,7 @@ namespace user_create
     bool isValidSerialFormat(const std::string& serial);
 
     // Receives units across multiple products into one delivery batch in a single atomic transaction.
-    // Accepts only `NULL` (PUR/WRP/ADJ surplus) or `OUT` (WCK/CRT/ADJ rediscovered) units; `entries` keys: `product_id` (int), `target_status` (string), `serial` (string, "" = auto).
+    // Accepts only `NULL` (PUR/WRP/ADJ surplus) or `OUT` (WCK/CRT/ADJ rediscovered) units; `entries` keys: `product_id` (int), `target_status` (string), `serial` (string, required).
     OperationResult receiveUnitsForDeliveryBatch(
         Database* db,
         int deliveryId,
@@ -92,7 +92,7 @@ namespace user_create
     );
 
     // Creates an `ADJUSTMENT_IN` order from a COMPLETED check and receives all units in one atomic transaction.
-    // `entries` Record keys: `product_id` (int), `target_status` (string), `serial` (string, "" = auto).
+    // `entries` Record keys: `product_id` (int), `target_status` (string), `serial` (string, required).
     OperationResult createAndReceiveAdjustmentInbound(
         Database* db,
         const std::string& checkCode,

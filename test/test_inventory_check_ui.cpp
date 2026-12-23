@@ -584,7 +584,7 @@ int main(int argc, char* argv[]) {
     assert(freezeDelId > 0);
 
     Vector<Record> freezeRecvEntries;
-    freezeRecvEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", ""));
+    freezeRecvEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", user_create::generateUniqueSerial(&db)));
     OperationResult frozenRecvRes = user_create::receiveUnitsForDeliveryBatch(&db, freezeDelId, freezeRecvEntries);
     assert(!frozenRecvRes.success);
 
@@ -627,7 +627,7 @@ int main(int argc, char* argv[]) {
     }
     std::cout << "  [OK] 12b. Pending/Cancelled InventoryCheckDetailDialog statusCombo verified.\n";
 
-    // 12c. Atomic 1-transaction createAndReceiveAdjustmentInbound rollback + auto-serial
+    // 12c. Atomic 1-transaction createAndReceiveAdjustmentInbound rollback + explicit-serial
     std::string liveSerial;
     for (const auto& u : unitTbl->view()) {
         std::string st = (u.has("status") && std::holds_alternative<std::string>(u.get("status")))
@@ -646,8 +646,9 @@ int main(int argc, char* argv[]) {
     int availBeforeFail = std::get<int>(pqRecBefore->get("available_quantity"));
     int warrBeforeFail = std::get<int>(pqRecBefore->get("warranty_quantity"));
 
+    std::string badFreshSn = user_create::generateUniqueSerial(&db);
     Vector<Record> badAdjEntries;
-    badAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", ""));
+    badAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", badFreshSn));
     badAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", liveSerial)); // duplicate/active conflict!
     OperationResult rollbackRes = user_create::createAndReceiveAdjustmentInbound(
         &db, chkCode, "2026-11-18", badAdjEntries, "Atomic rollback test");
@@ -656,9 +657,21 @@ int main(int argc, char* argv[]) {
     assert(inTxnTbl->getRowCount() == inCountBeforeFail);
     assert(std::get<int>(pqTbl->getRecordById(samplePid)->get("available_quantity")) == availBeforeFail);
 
+    // Empty serial must be rejected for ADJUSTMENT_IN
+    Vector<Record> emptySnAdjEntries;
+    emptySnAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", ""));
+    OperationResult emptySnRes = user_create::createAndReceiveAdjustmentInbound(
+        &db, chkCode, "2026-11-18", emptySnAdjEntries, "Empty serial reject test");
+    assert(!emptySnRes.success);
+    assert(unitTbl->getRowCount() == unitCountBeforeFail);
+    assert(inTxnTbl->getRowCount() == inCountBeforeFail);
+
+    std::string goodSn1 = user_create::generateUniqueSerial(&db);
+    std::string goodSn2 = user_create::generateUniqueSerial(&db);
+    while (goodSn2 == goodSn1) goodSn2 = user_create::generateUniqueSerial(&db);
     Vector<Record> goodAdjEntries;
-    goodAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", ""));
-    goodAdjEntries.push_back(makeReceiveRec(samplePid, "WARRANTY", ""));
+    goodAdjEntries.push_back(makeReceiveRec(samplePid, "AVAILABLE", goodSn1));
+    goodAdjEntries.push_back(makeReceiveRec(samplePid, "WARRANTY", goodSn2));
     OperationResult atomicOkRes = user_create::createAndReceiveAdjustmentInbound(
         &db, chkCode, "2026-11-18", goodAdjEntries, "Atomic unrecorded surplus test");
     assert(atomicOkRes.success);
@@ -666,7 +679,7 @@ int main(int argc, char* argv[]) {
     assert(inTxnTbl->getRowCount() == inCountBeforeFail + 1);
     assert(std::get<int>(pqTbl->getRecordById(samplePid)->get("available_quantity")) == availBeforeFail + 1);
     assert(std::get<int>(pqTbl->getRecordById(samplePid)->get("warranty_quantity")) == warrBeforeFail + 1);
-    std::cout << "  [OK] 12c. Atomic 1-tx adjustment rollback & auto-serial verified.\n";
+    std::cout << "  [OK] 12c. Atomic 1-tx adjustment rollback & explicit-serial verified.\n";
 
     // 12d. Grayed-out reconciliation button after inbound adjustment order exists
     {
@@ -1171,7 +1184,7 @@ int main(int argc, char* argv[]) {
 
         auto assertPidAFrozen = [&]() {
             assert(!user_create::createInventoryCheck(&db, "UNIT", "2026-11-20", {pidA}, "Overlap 13").success);
-            assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenPur, {makeReceiveRec(pidA, "AVAILABLE", "")}).success);
+            assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenPur, {makeReceiveRec(pidA, "AVAILABLE", user_create::generateUniqueSerial(&db))}).success);
             assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenCrt, {makeReceiveRec(pidA, "AVAILABLE", snOutA)}).success);
             assert(!user_create::receiveUnitsForDeliveryBatch(&db, delFrozenWck, {makeReceiveRec(pidA, "WARRANTY", snOutA)}).success);
             assert(!user_update::dispatchUnitsForShipmentBatch(&db, shipFrozenSel, {makeDispatchRec(pidA, snMatchA)}).success);

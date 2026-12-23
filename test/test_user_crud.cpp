@@ -30,10 +30,27 @@ Vector<Pair<std::string, Vector<Record>>> makeSingleBatch(const std::string& exp
     return batches;
 }
 
-Vector<Record> makeReceiveBatch(int productId, const std::string& targetStatus, int qty) {
+Vector<Record> makeReceiveBatch(Database* db, int productId, const std::string& targetStatus, int qty) {
     Vector<Record> entries;
+    Vector<std::string> used;
     entries.reserve(static_cast<size_t>(qty));
-    for (int i = 0; i < qty; ++i) entries.push_back(makeReceiveRec(productId, targetStatus));
+    used.reserve(static_cast<size_t>(qty));
+    for (int i = 0; i < qty; ++i) {
+        std::string sn;
+        bool duplicate = true;
+        while (duplicate) {
+            sn = user_create::generateUniqueSerial(db);
+            duplicate = false;
+            for (size_t j = 0; j < used.size(); ++j) {
+                if (used[j] == sn) {
+                    duplicate = true;
+                    break;
+                }
+            }
+        }
+        used.push_back(sn);
+        entries.push_back(makeReceiveRec(productId, targetStatus, sn));
+    }
     return entries;
 }
 
@@ -366,7 +383,7 @@ int main()
     int availBefore = std::get<int>(pqBefore->get("available_quantity"));
 
     // Receive 5 units of Product 2 into warehouse with status AVAILABLE
-    OperationResult rUnits = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, makeReceiveBatch(2, "AVAILABLE", 5));
+    OperationResult rUnits = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, makeReceiveBatch(&db, 2, "AVAILABLE", 5));
     std::cout << "receiveUnitsForDeliveryBatch (5 units): success=" << rUnits.success << ", msg: " << rUnits.message << std::endl;
     assert(rUnits.success == true);
 
@@ -388,12 +405,17 @@ int main()
     std::cout << "delivery_detail.actual_quantity is now: " << actualInDelDet << " (verified)" << std::endl;
 
     // 7.3 Rule 4.4.2 violation: Inbound Receiving with target status 'OUT' must be rejected
-    OperationResult rBadInStatus = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, {makeReceiveRec(2, "OUT")});
+    OperationResult rBadInStatus = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, {makeReceiveRec(2, "OUT", user_create::generateUniqueSerial(&db))});
     std::cout << "Inbound receiving target 'OUT' rejection: success=" << rBadInStatus.success << " (expected false), msg: " << rBadInStatus.message << std::endl;
     assert(rBadInStatus.success == false);
 
+    // 7.3b Empty serial must be rejected for PURCHASING
+    OperationResult rEmptySerialPur = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, {makeReceiveRec(2, "AVAILABLE", "")});
+    std::cout << "PURCHASING empty serial rejection: success=" << rEmptySerialPur.success << " (expected false), msg: " << rEmptySerialPur.message << std::endl;
+    assert(rEmptySerialPur.success == false);
+
     // 7.4 Receiving more than batch received_quantity (12) must be rejected (current 5 + 8 = 13 > 12)
-    OperationResult rExcessReceive = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, makeReceiveBatch(2, "AVAILABLE", 8));
+    OperationResult rExcessReceive = user_create::receiveUnitsForDeliveryBatch(&db, targetDelId, makeReceiveBatch(&db, 2, "AVAILABLE", 8));
     std::cout << "Delivery receiving excess rejection (5+8 > 12): success=" << rExcessReceive.success << " (expected false), msg: " << rExcessReceive.message << std::endl;
     assert(rExcessReceive.success == false);
 
@@ -535,13 +557,18 @@ int main()
     auto delAdjV = db.getTable("delivery")->view("inbound_transaction_id", Value(lastInId));
     assert(!delAdjV.empty());
     int adjDelId = std::get<int>((*delAdjV.begin()).get("delivery_id"));
-    OperationResult rAdjBadTarget = user_create::receiveUnitsForDeliveryBatch(&db, adjDelId, {makeReceiveRec(2, "OUT")});
+    OperationResult rAdjBadTarget = user_create::receiveUnitsForDeliveryBatch(&db, adjDelId, {makeReceiveRec(2, "OUT", user_create::generateUniqueSerial(&db))});
     std::cout << "ADJUSTMENT_IN reject target status 'OUT': success=" << rAdjBadTarget.success << " (expected false), msg: " << rAdjBadTarget.message << std::endl;
     assert(rAdjBadTarget.success == false);
 
+    // 8.3b Empty serial must be rejected for ADJUSTMENT_IN
+    OperationResult rAdjEmptySerial = user_create::receiveUnitsForDeliveryBatch(&db, adjDelId, {makeReceiveRec(2, "AVAILABLE", "")});
+    std::cout << "ADJUSTMENT_IN empty serial rejection: success=" << rAdjEmptySerial.success << " (expected false), msg: " << rAdjEmptySerial.message << std::endl;
+    assert(rAdjEmptySerial.success == false);
+
     // 8.4 Inbound Adjustment unit receiving: new unit -> AVAILABLE
     int prevAvail = std::get<int>(pqTbl->getRecordById(2)->get("available_quantity"));
-    OperationResult rAdjGood = user_create::receiveUnitsForDeliveryBatch(&db, adjDelId, {makeReceiveRec(2, "AVAILABLE")});
+    OperationResult rAdjGood = user_create::receiveUnitsForDeliveryBatch(&db, adjDelId, {makeReceiveRec(2, "AVAILABLE", user_create::generateUniqueSerial(&db))});
     std::cout << "ADJUSTMENT_IN receive new unit into AVAILABLE: success=" << rAdjGood.success << ", msg: " << rAdjGood.message << std::endl;
     assert(rAdjGood.success == true);
     assert(std::get<int>(pqTbl->getRecordById(2)->get("available_quantity")) == prevAvail + 1);

@@ -708,20 +708,19 @@ namespace user_create
             Database* db,
             const Table* unitTable,
             int productId,
-            std::string sn,
+            const std::string& sn,
             const std::string& targetStatus,
             int deliveryId,
             int& totalAffected
         ) {
-            if (!sn.empty()) {
-                if (!isValidSerialFormat(sn)) {
-                    return OperationResult{false, "Mã serial '" + sn + "' không đúng định dạng SN-XXXXXXX.", 0};
-                }
-                if (!isSerialUnique(db, sn)) {
-                    return OperationResult{false, "Mã serial '" + sn + "' đã tồn tại trong kho linh kiện.", 0};
-                }
-            } else {
-                sn = generateUniqueSerial(db);
+            if (sn.empty()) {
+                return OperationResult{false, "Vui lòng cung cấp mã serial cho linh kiện.", 0};
+            }
+            if (!isValidSerialFormat(sn)) {
+                return OperationResult{false, "Mã serial '" + sn + "' không đúng định dạng SN-XXXXXXX.", 0};
+            }
+            if (!isSerialUnique(db, sn)) {
+                return OperationResult{false, "Mã serial '" + sn + "' đã tồn tại trong kho linh kiện.", 0};
             }
 
             Record uRec;
@@ -828,7 +827,7 @@ namespace user_create
             OperationResult stRes = validateInboundTargetStatus(inType, effTarget);
             if (!stRes) return stRes;
 
-            if (!isNewAcquisition && !isAdjustmentIn && getStr(entries[i], "serial").empty()) {
+            if (getStr(entries[i], "serial").empty()) {
                 return OperationResult{false, "Đơn " + schema_i18n::orderTypeVi(inType) + " yêu cầu cung cấp mã serial cho từng linh kiện.", 0};
             }
 
@@ -904,13 +903,11 @@ namespace user_create
                     int targetUnitId = -1;
                     int existingPid = -1;
                     std::string currentUnitStatus;
-                    if (!sn.empty()) {
-                        for (const auto& uRow : unitTable->view("serial", Value(sn))) {
-                            targetUnitId = getInt(uRow, "unit_id", -1);
-                            existingPid = getInt(uRow, "product_id", -1);
-                            currentUnitStatus = getStr(uRow, "status");
-                            break;
-                        }
+                    for (const auto& uRow : unitTable->view("serial", Value(sn))) {
+                        targetUnitId = getInt(uRow, "unit_id", -1);
+                        existingPid = getInt(uRow, "product_id", -1);
+                        currentUnitStatus = getStr(uRow, "status");
+                        break;
                     }
 
                     if (targetUnitId != -1) {
