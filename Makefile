@@ -2,7 +2,7 @@
 MAKEFLAGS += --no-builtin-rules
 
 CXX = g++
-CXXFLAGS = -g -std=c++17 -Wall -Wextra -I. -MMD -MP
+CXXFLAGS = -O2 -std=c++17 -Wall -Wextra -I. -MMD -MP
 
 QT_CXXFLAGS = $(shell pkg-config --cflags Qt6Widgets)
 QT_LIBS = $(shell pkg-config --libs Qt6Widgets)
